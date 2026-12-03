@@ -1,7 +1,7 @@
 #!/bin/sh
 # Optional per-IP bandwidth limit (tc). Enable: uci set wrtmax.qos.enabled=1. Default 15 Mbit/s per IP.
 [ "$(uci -q get wrtmax.qos.enabled)" = 1 ] || exit 0
-RATE=$(uci -q get wrtmax.qos.rate); RATE=${RATE:-15mbit}
+RATE=$(uci -q get wrtmax.qos.rate); RATE=${RATE:-133mbit}
 DEV=br-lan
 tc qdisc del dev $DEV root 2>/dev/null; tc qdisc del dev $DEV ingress 2>/dev/null
 tc qdisc add dev $DEV root handle 1: htb default 9999
