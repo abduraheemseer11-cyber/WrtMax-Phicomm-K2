@@ -1,108 +1,9 @@
-#!/bin/bash
+د#!/bin/bash
 set -e
 
 echo "Updating WrtMax repository for OpenWrt 24.10.8 & fixing all bugs..."
 
-# 1. Update .github/workflows/build-wrtmax.yml to v24.10.8
-cat << 'EOF' > .github/workflows/build-wrtmax.yml
-name: Build WrtMax (Phicomm K2)
-on:
-  workflow_dispatch:
-    inputs:
-      openwrt_ref:
-        description: "OpenWrt git tag/branch"
-        default: "v24.10.8"
-  push:
-    tags: ["v*"]
-
-env:
-  MAX_BYTES: 8060928
-  BUDGET_BYTES: 8126464
-
-jobs:
-  build:
-    runs-on: ubuntu-22.04
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [phicomm_k2-v22.4]
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: wrtmax }
-
-      - name: Install build deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
-            gettext git libncurses-dev libssl-dev python3-distutils python3-setuptools rsync swig unzip zlib1g-dev file wget python3-pip
-          pip3 install pycryptodome cryptography
-
-      - name: Clone OpenWrt
-        run: |
-          HOST="github.com"
-          PATH_REPO="openwrt/openwrt.git"
-          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v24.10.8' }}" "https://${HOST}/${PATH_REPO}"
-
-      - name: Feeds
-        working-directory: openwrt
-        run: |
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
-
-      - name: Inject WrtMax packages, files, theme
-        working-directory: openwrt
-        run: |
-          cp -r ../wrtmax/package/luci-app-wrtmax-wizard package/
-          cp -r ../wrtmax/package/luci-theme-wrtmax package/
-          cp -r ../wrtmax/files files
-          chmod +x files/etc/uci-defaults/* files/etc/rc.button/* files/etc/init.d/* files/usr/bin/* files/usr/libexec/* || true
-          chmod +x package/luci-app-wrtmax-wizard/root/usr/libexec/rpcd/* package/luci-app-wrtmax-wizard/root/usr/libexec/* || true
-          sh ../wrtmax/scripts/prepare-theme.sh
-
-      - name: Config
-        working-directory: openwrt
-        run: |
-          cp ../wrtmax/diffconfig .config
-          echo "CONFIG_TARGET_ramips_mt7620_DEVICE_${{ matrix.device }}=y" >> .config
-          make defconfig
-          grep -q "DEVICE_${{ matrix.device }}=y" .config
-
-      - name: Toolchain + download
-        working-directory: openwrt
-        run: |
-          make download -j8
-          make -j$(nproc) tools/install toolchain/install
-
-      - name: Patch wireless-regdb (unlock 5 GHz / DFS / TX cap)
-        working-directory: openwrt
-        run: |
-          make package/wireless-regdb/clean || true
-          make package/wireless-regdb/prepare V=s
-          python3 ../wrtmax/scripts/patch-regdb.py build_dir
-          make package/wireless-regdb/compile V=s
-
-      - name: Build firmware
-        working-directory: openwrt
-        run: make -j$(nproc) || make -j1 V=s
-
-      - name: Size check
-        working-directory: openwrt
-        run: |
-          f=$(ls bin/targets/ramips/mt7620/*${{ matrix.device }}*sysupgrade.bin | head -n1)
-          sz=$(stat -c %s "$f"); echo "$f = $sz bytes"
-          [ "$sz" -le "$BUDGET_BYTES" ] || { echo "::error::image exceeds 7.75 MiB budget"; exit 1; }
-          [ "$sz" -le "$MAX_BYTES" ] || { echo "::error::image exceeds flash partition"; exit 1; }
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: WrtMax-${{ matrix.device }}
-          path: |
-            openwrt/bin/targets/ramips/mt7620/*${{ matrix.device }}*.bin
-            openwrt/bin/targets/ramips/mt7620/sha256sums
-            openwrt/.config
-EOF
-
-# 2. Fix package/luci-app-wrtmax-wizard/Makefile so rpcd & apply scripts are properly installed
+# 1. Fix package/luci-app-wrtmax-wizard/Makefile (removed non-existent +mstpd dependency)
 cat << 'EOF' > package/luci-app-wrtmax-wizard/Makefile
 include $(TOPDIR)/rules.mk
 
@@ -112,7 +13,7 @@ PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
 LUCI_TITLE:=WrtMax Quick Setup wizard (PPPoE / AP / WDS / MESH)
-LUCI_DEPENDS:=+luci-base +wpad-mbedtls +swconfig +mstpd +ebtables +ip-bridge +iw +iwinfo +usteer +mini_snmpd +tc-tiny +jsonfilter +luci-theme-wrtmax
+LUCI_DEPENDS:=+luci-base +wpad-mbedtls +swconfig +ebtables +ip-bridge +iw +iwinfo +usteer +mini_snmpd +tc-tiny +jsonfilter +luci-theme-wrtmax
 LUCI_PKGARCH:=all
 
 define Package/$(PKG_NAME)/conffiles
@@ -134,7 +35,7 @@ endef
 # call BuildPackage - OpenWrt buildroot signature
 EOF
 
-# 3. Update default /etc/config/wrtmax values
+# 2. Update default /etc/config/wrtmax values
 mkdir -p package/luci-app-wrtmax-wizard/root/etc/config
 cat << 'EOF' > package/luci-app-wrtmax-wizard/root/etc/config/wrtmax
 config wrtmax 'main'
@@ -155,12 +56,11 @@ config wrtmax 'main'
 	option smart_rf '1'
 EOF
 
-# 4. Fix 99-wrtmax-init for fast boot, exact IP 192.168.1.20, LAN-only, and Wi-Fi ON
+# 3. Fix 99-wrtmax-init for fast boot, exact IP 192.168.1.20, LAN-only, and Wi-Fi ON
 cat << 'EOF' > files/etc/uci-defaults/99-wrtmax-init
 #!/bin/sh
 # WrtMax first-boot defaults (OpenWrt 24.10.8)
 
-# Ensure wireless config exists immediately
 [ -s /etc/config/wireless ] || wifi config
 
 uci -q batch <<'UCI'
@@ -194,7 +94,6 @@ if uci -q get mini_snmpd.@mini_snmpd[0] >/dev/null; then
 	uci commit mini_snmpd
 fi
 
-# Ensure permissions on backend scripts
 chmod 0755 /usr/libexec/rpcd/wrtmax /usr/libexec/wrtmax-apply 2>/dev/null
 
 # Apply WrtMax AP configuration (IP 192.168.1.20, LAN-only, Wi-Fi ON)
@@ -233,16 +132,14 @@ cat > /www/index.html <<'HTML'
 <!DOCTYPE html><html><head><meta http-equiv="refresh" content="0; URL=/cgi-bin/luci/admin/wrtmax"></head><body></body></html>
 HTML
 
-# Fast boot optimization: disable unused services
 /etc/init.d/wrtmax-guard enable 2>/dev/null
-/etc/init.d/mstpd enable 2>/dev/null
 /etc/init.d/uhttpd enable 2>/dev/null
 /etc/init.d/rpcd enable 2>/dev/null
 
 exit 0
 EOF
 
-# 5. Update wrtmax.css to completely hide OpenWrt branding/footer and enforce dark purple UI
+# 4. Update wrtmax.css to completely hide OpenWrt branding/footer and enforce dark purple UI
 cat << 'EOF' > package/luci-theme-wrtmax/htdocs/luci-static/wrtmax/wrtmax.css
 /* WrtMax Custom Branded UI - Deep Dark Purple */
 :root{--wm-d:#241242;--wm-p:#3B1E6D;--wm-accent:#6C3CE9;--wm-red:#FF5A5F;--wm-green:#2ECC71;--wm-blue:#2980B9;--wm-violet:#9B59B6}
@@ -265,3 +162,21 @@ body:has(input[name=luci_password]) .cbi-map{border-radius:14px;box-shadow:0 12p
 /* Quick Setup Wizard */
 .wm-wrap{max-width:980px}
 .wm-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:12px 0 18px}
+.wm-card{border-radius:12px;color:#fff;padding:20px 14px;text-align:center;cursor:pointer;border:3px solid transparent;transition:all .15s;box-shadow:0 4px 12px rgba(0,0,0,0.1)}
+.wm-card:hover{transform:translateY(-3px)}.wm-card.sel{border-color:#fff;box-shadow:0 0 0 3px var(--wm-accent)}
+.wm-card .ic{font-size:36px;display:block;margin-bottom:8px}.wm-card b{display:block;font-size:16px}.wm-card small{opacity:.92}
+.wm-card.pppoe{background:var(--wm-red)}.wm-card.ap{background:var(--wm-green)}.wm-card.wds{background:var(--wm-blue)}.wm-card.mesh{background:var(--wm-violet)}
+.wm-tabs{display:flex;gap:4px;border-bottom:3px solid var(--wm-p);margin-bottom:0}
+.wm-tabs a{padding:10px 18px;background:#e9e4f2;color:var(--wm-p);border-radius:8px 8px 0 0;cursor:pointer;font-weight:600;text-decoration:none}
+.wm-tabs a.on{background:var(--wm-p);color:#fff}
+.wm-panel{background:#fff;padding:22px;border:1px solid #e0d8ee;border-top:0;border-radius:0 0 12px 12px;color:#222;box-shadow:0 4px 15px rgba(0,0,0,0.05)}
+.wm-row{display:grid;grid-template-columns:230px 1fr;gap:10px;align-items:center;margin:10px 0}
+.wm-row label{font-weight:600;color:var(--wm-d)}.wm-row input[type=text],.wm-row input[type=password],.wm-row input[type=number],.wm-row select{width:100%;max-width:380px;border-radius:6px;border:1px solid #ccc;padding:6px 10px}
+.wm-hint{font-size:12px;color:#777}
+.wm-foot{margin-top:20px;display:flex;gap:10px;flex-wrap:wrap}
+.wm-modehead{display:flex;align-items:center;gap:14px;margin-bottom:12px}.wm-modehead .ic{font-size:44px}
+@media(max-width:600px){.wm-row{grid-template-columns:1fr}}
+EOF
+
+chmod +x files/etc/uci-defaults/99-wrtmax-init
+echo "All files updated successfully! Ready to build."
