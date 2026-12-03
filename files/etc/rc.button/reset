@@ -1,0 +1,11 @@
+#!/bin/sh
+# Physical reset button. Honors the Quick Setup "Reset Lock".
+[ "$ACTION" = released ] || exit 0
+[ "$(uci -q get wrtmax.main.reset_lock)" = 1 ] && { logger -t reset "button ignored (locked)"; exit 0; }
+if [ "$SEEN" -ge 10 ]; then
+	logger -t reset "factory reset -> WrtMax defaults"
+	sync; jffs2reset -y && reboot &
+elif [ "$SEEN" -ge 1 ]; then
+	logger -t reset "wifi reload"; wifi reload
+fi
+return 0

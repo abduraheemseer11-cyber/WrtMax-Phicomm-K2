@@ -1,0 +1,23 @@
+#!/bin/sh
+# rpcd exec plugin: ubus call wrtmax get|save|apply
+. /usr/share/libubox/jshn.sh
+KEYS="mode ip mask gw ssid ch2 ch5 guests vlan wifipw wifipass wds_type wds_id enc mesh_id wan_if pppoe_user pppoe_pass dns ipv6 no_dhcp reset_lock https_redirect smart_rf"
+case "$1" in
+list) echo '{"get":{},"save":{"cfg":{}},"apply":{"cfg":{}}}' ;;
+call)
+	case "$2" in
+	get)
+		json_init
+		for k in $KEYS; do json_add_string "$k" "$(uci -q get wrtmax.main.$k)"; done
+		json_dump ;;
+	save|apply)
+		read -r input
+		for k in $KEYS; do
+			v=$(jsonfilter -s "$input" -e "@.cfg.$k")
+			uci -q set "wrtmax.main.$k=$v"
+		done
+		uci commit wrtmax
+		[ "$2" = apply ] && ( sleep 1; exec /usr/libexec/wrtmax-apply ) >/dev/null 2>&1 </dev/null &
+		echo '{"result":"ok"}' ;;
+	esac ;;
+esac

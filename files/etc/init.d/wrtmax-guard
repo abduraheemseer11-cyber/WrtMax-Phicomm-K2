@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+START=99
+USE_PROCD=1
+start_service() {
+	sh /etc/ebtables.user
+	/usr/libexec/wrtmax-iso
+	# kernel tuning for MikroTik ARP behaviour
+	sysctl -q -p /etc/sysctl.d/99-wrtmax.conf
+	procd_open_instance
+	procd_set_param command /usr/bin/port-guard.sh
+	procd_set_param respawn
+	procd_close_instance
+	/usr/bin/wrtmax-qos.sh start >/dev/null 2>&1
+}
+service_triggers() { procd_add_reload_trigger wrtmax; }

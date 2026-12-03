@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# Tiny DHCPv4 server (busybox udhcpd) - only enabled in PPPoE mode when not disabled.
+START=60
+USE_PROCD=1
+start_service() {
+	[ -f /etc/udhcpd.conf ] || return 0
+	procd_open_instance
+	procd_set_param command /usr/sbin/udhcpd -f /etc/udhcpd.conf
+	procd_set_param respawn
+	procd_close_instance
+}

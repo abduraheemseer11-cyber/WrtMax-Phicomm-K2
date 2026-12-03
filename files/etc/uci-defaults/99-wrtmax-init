@@ -1,0 +1,43 @@
+#!/bin/sh
+# WrtMax first-boot defaults (re-run after a factory reset because /overlay is wiped)
+[ -s /etc/config/wireless ] || wifi config
+uci -q batch <<'UCI'
+set system.@system[0].hostname='WrtMax'
+set system.@system[0].zonename='UTC'
+set luci.main.mediaurlbase='/luci-static/bootstrap'
+set luci.main.lang='en'
+set uhttpd.main.listen_http='0.0.0.0:80'
+set uhttpd.main.listen_https='0.0.0.0:443'
+set uhttpd.main.redirect_https='0'
+set uhttpd.main.rfc1918_filter='0'
+delete uhttpd.main.listen_http[1]
+delete uhttpd.main.listen_https[1]
+set usteer.@usteer[0].network='lan'
+set usteer.@usteer[0].band_steering_interval='120000'
+set usteer.@usteer[0].load_balancing_threshold='0'
+commit system
+commit luci
+commit uhttpd
+UCI
+# usteer / snmp (create sections if the package shipped none)
+uci -q get usteer.@usteer[0] >/dev/null || { uci add usteer usteer >/dev/null; uci set usteer.@usteer[0].network=lan; uci set usteer.@usteer[0].band_steering_interval=120000; }
+uci commit usteer
+uci -q get mini_snmpd.@mini_snmpd[0] >/dev/null && {
+	uci set mini_snmpd.@mini_snmpd[0].enabled=1
+	uci set mini_snmpd.@mini_snmpd[0].community='wrtmax-ro'   # CHANGE ME
+	uci set mini_snmpd.@mini_snmpd[0].interfaces='br-lan'
+	uci commit mini_snmpd; }
+
+# Default mode: Access Point (all 5 ports switched; blue port = uplink to MikroTik)
+uci set wrtmax.main.mode='ap'
+/usr/libexec/wrtmax-apply --no-reload
+
+# landing page -> Quick Setup
+cat > /www/index.html <<'HTML'
+<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0; URL=/cgi-bin/luci/admin/wrtmax"></head><body></body></html>
+HTML
+
+# Enable only what we want; SSH (dropbear) / DNS (dnsmasq) are not in the image at all
+/etc/init.d/wrtmax-guard enable
+/etc/init.d/mstpd enable 2>/dev/null
+exit 0

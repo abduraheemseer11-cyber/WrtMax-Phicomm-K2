@@ -1,0 +1,76 @@
+# WrtMax diffconfig - ramips/mt7620 - Phicomm K2 (PSG1218 A/B)
+# Usage: cp diffconfig .config && make defconfig
+CONFIG_TARGET_ramips=y
+CONFIG_TARGET_ramips_mt7620=y
+# Device is selected by the workflow (appends one of these):
+#   CONFIG_TARGET_ramips_mt7620_DEVICE_phicomm_psg1218a=y
+#   CONFIG_TARGET_ramips_mt7620_DEVICE_phicomm_psg1218b=y
+CONFIG_TARGET_ROOTFS_SQUASHFS=y
+CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=256
+CONFIG_STRIP_KERNEL_EXPORTS=y
+CONFIG_USE_STRIP=y
+# CONFIG_KERNEL_KALLSYMS is not set
+# CONFIG_KERNEL_DEBUG_INFO is not set
+# CONFIG_KERNEL_DEBUG_KERNEL is not set
+# CONFIG_KERNEL_SWAP is not set
+# CONFIG_KERNEL_PRINTK_TIME is not set
+# CONFIG_PACKAGE_MAC80211_DEBUGFS is not set
+# CONFIG_PACKAGE_MAC80211_TRACING is not set
+# CONFIG_IPV6 is not set
+# CONFIG_KERNEL_IPV6 is not set
+# CONFIG_KERNEL_IPV6_MULTIPLE_TABLES is not set
+CONFIG_KERNEL_NET_CLS_ACT=y
+CONFIG_KERNEL_NET_SCH_INGRESS=y
+CONFIG_KERNEL_BRIDGE=y
+CONFIG_KERNEL_BRIDGE_IGMP_SNOOPING=y
+# ---- removed on purpose ----
+# CONFIG_PACKAGE_dropbear is not set
+# CONFIG_PACKAGE_dnsmasq is not set
+# CONFIG_PACKAGE_odhcpd-ipv6only is not set
+# CONFIG_PACKAGE_odhcp6c is not set
+# CONFIG_PACKAGE_ip6tables is not set
+# CONFIG_PACKAGE_ipv6helper is not set
+# CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+# CONFIG_PACKAGE_luci-app-opkg is not set
+# ---- busybox: udhcpd = tiny DHCPv4 server (no DNS, port 53 stays closed) ----
+CONFIG_BUSYBOX_CUSTOM=y
+CONFIG_BUSYBOX_CONFIG_UDHCPD=y
+CONFIG_BUSYBOX_CONFIG_FEATURE_UDHCPD_BASE_IP_ON_MAC=n
+# ---- LuCI over HTTP/HTTPS only (uhttpd + mbedtls) ----
+CONFIG_PACKAGE_uhttpd=y
+CONFIG_PACKAGE_uhttpd-mod-ubus=y
+CONFIG_PACKAGE_libustream-mbedtls=y
+CONFIG_PACKAGE_px5g-mbedtls=y
+CONFIG_PACKAGE_luci-light=y
+CONFIG_PACKAGE_luci-theme-bootstrap=y
+CONFIG_PACKAGE_luci-app-wrtmax-wizard=y
+CONFIG_PACKAGE_luci-theme-wrtmax=y
+# ---- Wi-Fi ----
+CONFIG_PACKAGE_wpad-mbedtls=y
+CONFIG_PACKAGE_usteer=y
+CONFIG_PACKAGE_iwinfo=y
+CONFIG_PACKAGE_iw=y
+CONFIG_PACKAGE_wireless-regdb=y
+# ---- PPPoE (Quick Setup) ----
+CONFIG_PACKAGE_ppp=y
+CONFIG_PACKAGE_ppp-mod-pppoe=y
+# ---- L2 / anti-loop / shaping ----
+CONFIG_PACKAGE_mstpd=y
+CONFIG_PACKAGE_ebtables=y
+CONFIG_PACKAGE_kmod-ebtables=y
+CONFIG_PACKAGE_kmod-ebtables-ipv4=y
+CONFIG_PACKAGE_kmod-ebtables-watchers=y
+CONFIG_PACKAGE_ip-bridge=y
+CONFIG_PACKAGE_ip-tiny=y
+CONFIG_PACKAGE_tc-tiny=y
+CONFIG_PACKAGE_kmod-sched-core=y
+CONFIG_PACKAGE_kmod-sched=y
+CONFIG_PACKAGE_kmod-8021q=y
+CONFIG_PACKAGE_swconfig=y
+# ---- Offload / monitoring / tunnels ----
+CONFIG_PACKAGE_kmod-nft-offload=y
+CONFIG_PACKAGE_mini_snmpd=y
+CONFIG_PACKAGE_kmod-gre=y
+# vxlan is optional: enable only if the size check still passes
+# CONFIG_PACKAGE_kmod-vxlan is not set
+# CONFIG_PACKAGE_vxlan is not set

@@ -1,0 +1,7 @@
+{
+	"luci-app-wrtmax-wizard": {
+		"description": "WrtMax Quick Setup",
+		"read":  { "ubus": { "wrtmax": [ "get" ] } },
+		"write": { "ubus": { "wrtmax": [ "save", "apply" ] } }
+	}
+}

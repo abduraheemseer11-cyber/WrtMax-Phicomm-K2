@@ -1,0 +1,32 @@
+/* WrtMax skin - deep purple + white cards. Appended to bootstrap cascade.css */
+:root{--wm-d:#2D1B4E;--wm-p:#3B1E6D;--wm-red:#FF5A5F;--wm-green:#2ECC71;--wm-blue:#2980B9;--wm-violet:#9B59B6}
+header,.main-left,#mainmenu,.main-left .nav{background:var(--wm-d)!important}
+header{border-bottom:2px solid var(--wm-p)}
+header .brand{color:#fff!important;font-weight:700;letter-spacing:.5px;display:flex;align-items:center}
+header .brand::before{content:"";width:34px;height:34px;margin-right:10px;background:url(/luci-static/wrtmax/logo-small.png) center/contain no-repeat;border-radius:50%}
+.main-left .nav a,.main-left .nav li>a{color:#e6dcf7!important}
+.main-left .nav li.active>a,.main-left .nav a:hover{background:var(--wm-p)!important;color:#fff!important}
+.cbi-section,.cbi-map,.tabs,.cbi-tabmenu li.cbi-tab{background:#fff}
+.cbi-button-apply,.cbi-button-save,.btn.cbi-button-positive,.cbi-button-action.important{background:var(--wm-p)!important;border-color:var(--wm-d)!important;color:#fff!important}
+.cbi-tabmenu li.cbi-tab a,.cbi-tabmenu li.cbi-tab-disabled a{color:var(--wm-p)}
+.cbi-tabmenu li.cbi-tab{border-bottom-color:var(--wm-p)}
+/* login page: logo above the card */
+form:has(input[name=luci_password])::before{content:"";display:block;width:180px;height:180px;margin:0 auto 18px;background:url(/luci-static/wrtmax/logo.png) center/contain no-repeat}
+body:has(input[name=luci_password]){background:linear-gradient(160deg,var(--wm-d),#1a0f30)!important}
+/* Quick Setup wizard */
+.wm-wrap{max-width:980px}
+.wm-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:12px 0 18px}
+.wm-card{border-radius:12px;color:#fff;padding:18px 14px;text-align:center;cursor:pointer;border:3px solid transparent;transition:transform .12s}
+.wm-card:hover{transform:translateY(-2px)}.wm-card.sel{border-color:#fff;box-shadow:0 0 0 3px var(--wm-p)}
+.wm-card .ic{font-size:34px;display:block;margin-bottom:6px}.wm-card b{display:block;font-size:16px}.wm-card small{opacity:.9}
+.wm-card.pppoe{background:var(--wm-red)}.wm-card.ap{background:var(--wm-green)}.wm-card.wds{background:var(--wm-blue)}.wm-card.mesh{background:var(--wm-violet)}
+.wm-tabs{display:flex;gap:4px;border-bottom:3px solid var(--wm-p);margin-bottom:0}
+.wm-tabs a{padding:9px 16px;background:#eee;color:var(--wm-p);border-radius:8px 8px 0 0;cursor:pointer;font-weight:600}
+.wm-tabs a.on{background:var(--wm-p);color:#fff}
+.wm-panel{background:#fff;padding:20px;border:1px solid #ddd;border-top:0;border-radius:0 0 10px 10px;color:#222}
+.wm-row{display:grid;grid-template-columns:230px 1fr;gap:10px;align-items:center;margin:9px 0}
+.wm-row label{font-weight:600;color:var(--wm-d)}.wm-row input[type=text],.wm-row input[type=password],.wm-row input[type=number],.wm-row select{width:100%;max-width:380px}
+.wm-hint{font-size:12px;color:#777}
+.wm-foot{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}
+.wm-modehead{display:flex;align-items:center;gap:14px;margin-bottom:10px}.wm-modehead .ic{font-size:44px}
+@media(max-width:600px){.wm-row{grid-template-columns:1fr}}

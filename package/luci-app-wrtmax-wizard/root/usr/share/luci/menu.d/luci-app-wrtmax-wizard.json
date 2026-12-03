@@ -1,0 +1,13 @@
+{
+	"admin/wrtmax": {
+		"title": "Quick Setup",
+		"order": 1,
+		"action": { "type": "view", "path": "wrtmax/wizard" },
+		"depends": { "acl": [ "luci-app-wrtmax-wizard" ] }
+	},
+	"admin/dashboard": {
+		"title": "Dashboard",
+		"order": 5,
+		"action": { "type": "alias", "path": "admin/status/overview" }
+	}
+}
