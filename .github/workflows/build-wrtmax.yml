@@ -13,8 +13,6 @@ env:
   MAX_BYTES: 8060928
   # Soft budget you asked for (7.75 MiB); build FAILS above this
   BUDGET_BYTES: 8126464
-  OPENWRT_ORG: "openwrt"
-  OPENWRT_REPO: "openwrt.git"
 
 jobs:
   build:
@@ -35,9 +33,7 @@ jobs:
           pip3 install pycryptodome cryptography
 
       - name: Clone OpenWrt
-        run: |
-          REPO_URL="https://github.com{OPENWRT_ORG}/${OPENWRT_REPO}"
-          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" "$REPO_URL"
+        run: git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" https://github.com
 
       - name: Feeds
         working-directory: openwrt
