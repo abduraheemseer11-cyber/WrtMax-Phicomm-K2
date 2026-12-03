@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "Fixing Single-Column Drawer Menu & Automatic Wi-Fi Startup..."
+echo "Applying Final WrtMax Fixes (Topbar Logo on Mobile + Working Wi-Fi on Ch 36 & Ch 6)..."
 
 # 1. Fix scripts/prepare-theme.sh: Single Bootstrap + Clean Drawer Toggle
 cat << 'EOF' > scripts/prepare-theme.sh
@@ -52,7 +52,7 @@ cat << 'EOF' > package/luci-app-wrtmax-wizard/Makefile
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-wrtmax-wizard
-PKG_VERSION:=2.2.0
+PKG_VERSION:=2.3.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
@@ -79,11 +79,12 @@ endef
 # call BuildPackage - OpenWrt buildroot signature
 EOF
 
-# 3. Fix wrtmax-apply: Force Country PA, Channel 36 for 5GHz, Channel 6 for 2.4GHz, and Safe TX Power
+# 3. Fix wrtmax-apply: Remove unsupported 802.11k options that crash hostapd, use Country PA & safe TX power
 sed -i "s/country=US/country=PA/g" package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply
 sed -i 's/radio_set \$R2 "\$ch2" HT20 30/radio_set \$R2 "\$ch2" HT20 20/g' package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply
 sed -i 's/radio_set \$R5 "\$ch5" VHT40 24/radio_set \$R5 "\$ch5" VHT40 20/g' package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply
-sed -i 's/uci set wireless.\$1.disabled=0/uci set wireless.\$1.disabled=0\n\tuci delete wireless.\$1.htmode 2>\/dev\/null; uci set wireless.\$1.htmode=\$3/g' package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply
+sed -i 's/uci set wireless.\$1.ieee80211k=1;//g' package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply
+sed -i 's/uci set wireless.\$1.bss_transition=1;//g' package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply
 
 # 4. Update default /etc/config/wrtmax
 mkdir -p package/luci-app-wrtmax-wizard/root/etc/config
@@ -104,17 +105,23 @@ config wrtmax 'main'
 	option iso '1'
 	option reset_lock '0'
 	option https_redirect '0'
-	option smart_rf '1'
+	option smart_rf '0'
 EOF
 
-# 5. Create an init script that guarantees Wi-Fi comes UP cleanly after hardware detection
+# 5. Disable smart-rf cron overwrite so channels stay locked on 36 & 6
+mkdir -p files/etc/crontabs
+cat << 'EOF' > files/etc/crontabs/root
+# WrtMax scheduled tasks
+EOF
+
+# 6. Create clean Wi-Fi startup service so hostapd starts cleanly on boot
 mkdir -p files/etc/init.d
 cat << 'EOF' > files/etc/init.d/wrtmax-wifi-boot
 #!/bin/sh /etc/rc.common
 START=99
 
 start() {
-	sleep 4
+	sleep 3
 	[ -s /etc/config/wireless ] || wifi config
 	for r in radio0 radio1; do
 		band=$(uci -q get wireless.$r.band)
@@ -133,17 +140,20 @@ start() {
 			uci set wireless.$r.txpower='20'
 		fi
 	done
-	for iface in wm_2g wm_5g default_radio0 default_radio1; do
-		uci -q set wireless.$iface.disabled='0'
+	for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface/\1/p'); do
+		uci -q set wireless.$s.disabled='0'
+		uci -q delete wireless.$s.ieee80211k
+		uci -q delete wireless.$s.bss_transition
 	done
 	uci commit wireless
 	wifi reload
+	sleep 2
 	wifi up
 }
 EOF
 chmod +x files/etc/init.d/wrtmax-wifi-boot
 
-# 6. Fix 99-wrtmax-init
+# 7. Fix 99-wrtmax-init
 cat << 'EOF' > files/etc/uci-defaults/99-wrtmax-init
 #!/bin/sh
 [ -s /etc/config/wireless ] || wifi config
@@ -179,16 +189,19 @@ HTML
 exit 0
 EOF
 
-# 7. Fix CSS: Single Vertical Column Sidebar (No horizontal wrapping!)
+# 8. Fix CSS: Force Logo + Brand Name visible on Mobile & Desktop + Single Column Drawer
 cat << 'EOF' > package/luci-theme-wrtmax/htdocs/luci-static/wrtmax/wrtmax.css
-/* WrtMax Custom Branded UI - Clean Single-Column Drawer */
+/* WrtMax Custom Branded UI - Visible Logo on Mobile + Single-Column Drawer */
 :root{--wm-d:#241242;--wm-p:#3B1E6D;--wm-accent:#6C3CE9;--wm-red:#FF5A5F;--wm-green:#2ECC71;--wm-blue:#2980B9;--wm-violet:#9B59B6}
 body{background:#f4f2f8!important;color:#222!important;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;padding-top:56px!important;padding-left:0!important;margin:0!important}
-header{position:fixed!important;top:0;left:0;right:0;height:56px;z-index:1000;background:var(--wm-d)!important;border-bottom:2px solid var(--wm-accent);display:flex!important;align-items:center!important;padding:0 14px!important;box-sizing:border-box}
-#wm-drawer-btn{background:var(--wm-p);border:1px solid var(--wm-accent);color:#fff;font-size:20px;width:38px;height:38px;border-radius:8px;cursor:pointer;margin-right:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+header{position:fixed!important;top:0;left:0;right:0;height:56px;z-index:1000;background:var(--wm-d)!important;border-bottom:2px solid var(--wm-accent);display:flex!important;align-items:center!important;padding:0 12px!important;box-sizing:border-box}
+#wm-drawer-btn{background:var(--wm-p);border:1px solid var(--wm-accent);color:#fff;font-size:20px;width:38px;height:38px;border-radius:8px;cursor:pointer;margin-right:10px;display:flex!important;align-items:center;justify-content:center;flex-shrink:0}
 #wm-drawer-btn:hover{background:var(--wm-accent)}
-header .brand{color:#fff!important;font-weight:700;font-size:19px;display:flex!important;align-items:center!important;margin:0!important;white-space:nowrap}
-header .brand::before{content:"";width:32px;height:32px;margin-right:10px;background:url(/luci-static/wrtmax/logo-small.png) center/contain no-repeat;border-radius:50%;flex-shrink:0}
+
+/* Force Brand & Logo visible on ALL screen sizes including Mobile */
+header .brand,header a.brand{display:flex!important;visibility:visible!important;opacity:1!important;color:#fff!important;font-weight:700!important;font-size:19px!important;align-items:center!important;margin:0!important;padding:0!important;white-space:nowrap!important;text-decoration:none!important}
+header .brand::before,header a.brand::before{content:""!important;display:inline-block!important;width:36px!important;height:36px!important;margin-right:10px!important;background:url(/luci-static/wrtmax/logo-small.png) center/contain no-repeat!important;border-radius:50%;flex-shrink:0}
+header .pull-right{margin-left:auto!important;display:flex!important;align-items:center!important}
 
 /* Single Column Vertical Drawer */
 header .nav{
@@ -213,48 +226,13 @@ header .nav{
 	box-sizing:border-box!important;
 }
 body.wm-nav-open header .nav{left:0!important}
-header .nav>li{
-	display:block!important;
-	float:none!important;
-	width:100%!important;
-	margin:2px 0!important;
-	padding:0!important;
-	flex-shrink:0!important;
-}
-header .nav>li>a{
-	color:#e6dcf8!important;
-	padding:11px 14px!important;
-	border-radius:8px!important;
-	display:block!important;
-	width:100%!important;
-	box-sizing:border-box!important;
-	font-weight:500!important;
-	font-size:15px!important;
-	text-decoration:none!important;
-}
+header .nav>li{display:block!important;float:none!important;width:100%!important;margin:2px 0!important;padding:0!important;flex-shrink:0!important}
+header .nav>li>a{color:#e6dcf8!important;padding:11px 14px!important;border-radius:8px!important;display:block!important;width:100%!important;box-sizing:border-box!important;font-weight:500!important;font-size:15px!important;text-decoration:none!important}
 header .nav>li.active>a,header .nav>li>a:hover{background:var(--wm-accent)!important;color:#fff!important}
-header .dropdown-menu{
-	position:static!important;
-	float:none!important;
-	width:100%!important;
-	background:rgba(0,0,0,0.28)!important;
-	border:none!important;
-	border-radius:8px!important;
-	box-shadow:none!important;
-	padding:4px 0 4px 12px!important;
-	margin:4px 0!important;
-	box-sizing:border-box!important;
-}
+header .dropdown-menu{position:static!important;float:none!important;width:100%!important;background:rgba(0,0,0,0.28)!important;border:none!important;border-radius:8px!important;box-shadow:none!important;padding:4px 0 4px 12px!important;margin:4px 0!important;box-sizing:border-box!important}
 header .dropdown-menu>li{display:block!important;width:100%!important;float:none!important}
 header .dropdown-menu>li>a{color:#d0c0f0!important;padding:8px 12px!important;display:block!important;border-radius:6px!important;font-size:14px!important}
 header .dropdown-menu>li>a:hover{background:rgba(108,60,233,0.4)!important;color:#fff!important}
 
 footer{display:none!important}
 #maincontent{max-width:1100px;margin:0 auto;padding:14px}
-.cbi-section,.cbi-map,.tabs,.cbi-tabmenu li.cbi-tab{background:#fff!important;color:#222!important;border-radius:8px}
-.cbi-button-apply,.cbi-button-save,.btn.cbi-button-positive,.cbi-button-action.important{background:var(--wm-p)!important;border-color:var(--wm-d)!important;color:#fff!important;border-radius:6px}
-
-/* Login Page */
-body:has(input[name=luci_password]){background:radial-gradient(circle at top,var(--wm-p),#140826)!important}
-body:has(input[name=luci_password]) header .nav,body:has(input[name=luci_password]) #wm-drawer-btn{display:none!important}
-form:has(input[name=luci_password])::before{content:"";display:block;width:170px;height:170px;margin:0 auto 20px;background:url(/luci-static/wrtmax/logo.png) center/contain no-repeat}
