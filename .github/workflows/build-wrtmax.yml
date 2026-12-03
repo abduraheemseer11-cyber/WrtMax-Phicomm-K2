@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [phicomm_psg1218a, phicomm_psg1218b]
+        device: [phicomm_k2, phicomm_psg1218b]
     steps:
       - uses: actions/checkout@v4
         with: { path: wrtmax }
@@ -33,7 +33,7 @@ jobs:
           pip3 install pycryptodome cryptography
 
       - name: Clone OpenWrt
-        run: git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" https://github.com/openwrt/openwrt.git
+        run: git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" https://github.com
 
       - name: Feeds
         working-directory: openwrt
