@@ -1,7 +1,7 @@
 #!/bin/sh
 # rpcd exec plugin: ubus call wrtmax get|save|apply
 . /usr/share/libubox/jshn.sh
-KEYS="mode ip mask gw ssid ch2 ch5 guests vlan wifipw wifipass wds_type wds_id enc mesh_id wan_if pppoe_user pppoe_pass dns ipv6 no_dhcp reset_lock https_redirect smart_rf"
+KEYS="mode ip mask ssid ch2 ch5 guests vlan wifipw wifipass wds_type wds_id enc mesh_id wan_if pppoe_user pppoe_pass dns ipv6 no_dhcp reset_lock https_redirect smart_rf"
 case "$1" in
 list) echo '{"get":{},"save":{"cfg":{}},"apply":{"cfg":{}}}' ;;
 call)

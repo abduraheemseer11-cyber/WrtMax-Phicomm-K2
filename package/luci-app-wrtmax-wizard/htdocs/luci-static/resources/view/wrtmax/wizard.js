@@ -21,18 +21,17 @@ function chans5() {
 }
 var CH2 = []; for (var i = 1; i <= 13; i++) CH2.push([i, String(i)]);
 var GUESTS = [[0, 'None - 0'], [1, '1'], [2, '2'], [3, '3'], [4, '4']];
-var VLANS = [[0, 'None'], [10, 'VLAN 10'], [20, 'VLAN 20'], [30, 'VLAN 30'], [50, 'VLAN 50'], [100, 'VLAN 100'], [200, 'VLAN 200']];
 
 function wifiFields(mode) {
 	var f = [];
 	if (mode !== 'pppoe') {
-		f.push({ k: 'ip', l: 'IPv4 address', t: 'text' }, { k: 'mask', l: 'IPv4 netmask', t: 'text' }, { k: 'gw', l: 'IPv4 gateway', t: 'text' });
+		f.push({ k: 'ip', l: 'IPv4 address', t: 'text' }, { k: 'mask', l: 'IPv4 netmask', t: 'text' });
 	}
 	f.push({ k: 'ssid', l: 'SSID', t: 'text', h: '_2G / _5G suffix is added automatically' },
 		{ k: 'ch2', l: 'Channel-2GHz', t: 'select', o: CH2 },
 		{ k: 'ch5', l: 'Channel-5GHz', t: 'select', o: chans5() },
 		{ k: 'guests', l: 'MORE GUEST.SSID', t: 'select', o: GUESTS, h: 'Extra SSIDs per band (client-isolated)' });
-	if (mode !== 'pppoe') f.push({ k: 'vlan', l: 'Add VLAN', t: 'select', o: VLANS, h: 'Tags guest SSIDs only' });
+	if (mode !== 'pppoe') f.push({ k: 'vlan', l: 'Add VLAN', t: 'number', min: 0, max: 4094, step: 1, h: 'Enter a VLAN ID from 1 to 4094. Leave empty or enter 0 to disable VLAN tagging.' });
 	if (mode === 'wds') f.push({ k: 'wds_type', l: 'WDS Type', t: 'select', o: [['sender', 'Sender'], ['receiver', 'Receiver']] },
 		{ k: 'wds_id', l: 'WDS ID (Sender)', t: 'text', h: 'Receiver: SSID of the Sender' },
 		{ k: 'enc', l: 'Encryption', t: 'select', o: [['none', 'None'], ['psk2', 'WPA2-PSK']] });
@@ -103,6 +102,12 @@ return view.extend({
 				f.o.map(function (o) { return E('option', { value: String(o[0]), selected: String(c[f.k]) === String(o[0]) }, o[1]); }));
 		} else if (f.t === 'check') {
 			el = E('input', { type: 'checkbox', checked: c[f.k] === '1', disabled: !!f.dis, change: function (ev) { c[f.k] = ev.target.checked ? '1' : '0'; again(); } });
+        } else if (f.t === 'number') {
+            el = E('input', {
+                type: 'number', min: f.min || 0, max: f.max || 65535, step: f.step || 1,
+                value: c[f.k] || '',
+                input: function (ev) { c[f.k] = ev.target.value; }
+            });
 		} else if (f.t === 'password') {
 			var inp = E('input', { type: 'password', value: c[f.k] || '', input: function (ev) { c[f.k] = ev.target.value; } });
 			el = E('span', {}, [inp, E('button', { 'class': 'cbi-button', type: 'button', click: function () { inp.type = inp.type === 'password' ? 'text' : 'password'; } }, '👁')]);
@@ -145,6 +150,12 @@ return view.extend({
 
 	run: function (apply) {
 		var c = this.cfg;
+        var vlanId = Number(c.vlan || '0');
+        if (!isFinite(vlanId) || Math.floor(vlanId) !== vlanId || vlanId < 0 || vlanId > 4094 || (c.vlan && vlanId === 0 && c.vlan !== '0')) {
+            ui.addNotification(null, E('p', _('VLAN ID must be between 1 and 4094.')), 'danger');
+            return;
+        }
+        c.vlan = String(vlanId || 0);
 		if (c.wifipw === '1' && (c.wifipass || '').length < 8) { ui.addNotification(null, E('p', _('Wi-Fi password must be at least 8 characters.')), 'danger'); return; }
 		if (apply && !confirm(_('Apply now? Network and Wi-Fi will restart and this page may disconnect. If you changed the IP, reconnect at the new address.'))) return;
 		return (apply ? callApply : callSave)(c).then(function () {

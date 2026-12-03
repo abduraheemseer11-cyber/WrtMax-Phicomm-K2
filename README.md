@@ -1,6 +1,6 @@
 # WrtMax – OpenWrt firmware for Phicomm K2 (PSG1218 A/B, MT7620A, 8 MB / 64 MB)
 
-Custom OpenWrt 23.05 build: Quick Setup wizard (PPPoE / Access Point / WDS / MESH), dark-purple LuCI skin,
+Custom OpenWrt 24.10.8 build: Quick Setup wizard (PPPoE / Access Point / WDS / MESH), dark-purple LuCI skin,
 no SSH, no DNS server, no IPv6, HTTP/HTTPS management only, MikroTik-friendly dumb-AP defaults.
 
 ## 1. Logo
@@ -10,27 +10,23 @@ To change the logo, overwrite those two files (keep them small – every KB come
 
 ## 2. Build with GitHub Actions
 1. Create a repo, push this folder to it.
-2. **Actions → Build WrtMax (Phicomm K2) → Run workflow** (optionally change the OpenWrt tag, default `v23.05.5`).
-3. Download the artifact `WrtMax-phicomm_psg1218a` / `...b` → `*-squashfs-sysupgrade.bin`.
-   Pick the one that matches your board; K2 hardware revisions "v22.4 / v22.5" are NOT OpenWrt profile names –
-   the real profiles are `phicomm_psg1218a` and `phicomm_psg1218b` (check your board/label before flashing).
+2. **Actions → Build WrtMax (Phicomm K2) → Run workflow** (optionally change the OpenWrt tag, default `v24.10.8`).
+3. Download the artifact `WrtMax-phicomm_k2-v22.4` → `*-squashfs-sysupgrade.bin`.
+   This workflow targets the official `phicomm_k2-v22.4` device profile. Do not flash it on a different K2 revision
+   unless you have verified that the OpenWrt device profile and flash layout match.
 
-The workflow fails if the image is larger than 7.75 MiB or the 7872 KiB flash partition.
-Aim for < ~6.8 MiB so `/overlay` has room for settings.
+The workflow enforces a strict 6,000,000-byte sysupgrade-image target. If the selected packages exceed this limit, CI will stop rather than silently ship an oversized image.
 
 ## 3. Defaults after flashing
-* Mode: Access Point, IP `192.168.1.20/24`, gateway `192.168.1.1`, DHCP off, all 5 ports in `br-lan`
+* Mode: Access Point, IP `192.168.1.20/24`, DHCP off, all 5 ports in `br-lan`
   (blue WAN port = uplink to MikroTik).
-* Wi-Fi (open): `AbduRaheem_2G` ch6 HT20 / `AbduRaheem_5G` ch36 VHT40, client isolation, usteer band steering.
-* Open `http://192.168.1.20` → Quick Setup. **Root has no password – set one on first login** (there is no SSH fallback).
-* SNMP community is `wrtmax-ro` – change it in `/etc/config/mini_snmpd` via LuCI (System → Software is not included;
-  edit with a rebuild or restore a config backup).
+* Wi-Fi (open): `AbduRaheem_2G` ch6 HT20 / `AbduRaheem_5G` ch36 VHT40, client isolation. 802.11s uses the mesh-capable wpad variant.
+* Open `http://192.168.1.20` → WrtMax Quick Setup. Set a strong root password before exposing the management interface to an untrusted network (there is no SSH fallback).
+* Optional usteer, mini_snmpd and mstpd services were removed from this slim profile to reduce flash usage; bridge STP remains handled by the kernel.
 
 ## 4. Honest limitations (read before flashing)
-* **Untested on hardware / not built here.** This repo was generated and syntax-checked only. Expect to iterate on the first
-  CI run (package names, size, regdb patch).
-* **MT7620 / MT7612E cannot really transmit 30 dBm / 24 dBm.** The regdb patch only raises the legal cap; the PA limits real power
-  (~18–20 dBm). DFS flag is kept in the patched regdb so radar detection stays active. Regulatory compliance is your responsibility.
+* **Not built or tested on physical hardware in this session.** Shell, JavaScript and theme-injection checks pass, but GitHub Actions must confirm package resolution, final image size and device boot.
+* **Transmit power is a requested ceiling, not a guarantee.** WrtMax requests 36 dBm on 2.4 GHz and 24 dBm on 5 GHz. The radio PA, driver and regulatory database can clamp the actual output to a lower value. The build does not patch or unlock wireless-regdb and does not force a country code; configure the actual operating jurisdiction in LuCI under Network → Wireless → Device Configuration. Available 5 GHz channels depend on the local regulatory database.
 * **Port isolation** uses one VLAN per downstream port + Linux bridge `isolated` flag (no MikroTik trunking needed).
   Uplink = switch port with role `wan` in `/etc/board.json`.
 * **port-guard** reads per-port netdev counters (rx pps / errors). Thresholds are in `/etc/config/wrtmax` (`pg_*`).
@@ -38,8 +34,8 @@ Aim for < ~6.8 MiB so `/overlay` has room for settings.
 * **ebtables / tc** rules (DHCP-server-reply block, broadcast limit, u32 broadcast policer) are best-effort; verify with `ebtables -L` on the device.
 * **No dnsmasq** → DHCP in PPPoE mode comes from busybox `udhcpd` (hands out DNS directly; router has no DNS service). IPv6 checkbox is shown but disabled.
 * **Flow offloading** is set in firewall, but pure bridged AP traffic bypasses it; it only helps in PPPoE router mode.
-* UI is a LuCI **JS** view + rpcd shell backend (Lua LuCI is deprecated in 23.05), not a Lua controller.
-* 802.11r is only enabled when a Wi-Fi password is set; 802.11w likewise (neither applies to open networks).
+* UI is a LuCI **JS** view + rpcd shell backend, retaining the Bootstrap/LuCI settings framework under WrtMax branding.
+* The wizard's encrypted Wi-Fi options require a supported wpad build; the mesh-capable wpad variant is included for 802.11s.
 * WDS Receiver uses 5 GHz STA; the 5 GHz AP follows its channel.
 * Hardware reset lock cannot block the bootloader's own recovery/failsafe.
 * `kmod-vxlan` is left disabled (size); `nft-qos` replaced by `wrtmax-qos.sh` (tc).

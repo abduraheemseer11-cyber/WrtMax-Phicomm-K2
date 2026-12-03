@@ -9,8 +9,8 @@ on:
     tags: ["v*"]
 
 env:
-  MAX_BYTES: 8060928
-  BUDGET_BYTES: 8126464
+  MAX_BYTES: 6000000
+  BUDGET_BYTES: 6000000
 
 jobs:
   build:
@@ -67,14 +67,6 @@ jobs:
           make download -j8
           make -j$(nproc) tools/install toolchain/install
 
-      - name: Patch wireless-regdb (unlock 5 GHz / DFS / TX cap)
-        working-directory: openwrt
-        run: |
-          make package/wireless-regdb/clean || true
-          make package/wireless-regdb/prepare V=s
-          python3 ../wrtmax/scripts/patch-regdb.py build_dir
-          make package/wireless-regdb/compile V=s
-
       - name: Build firmware
         working-directory: openwrt
         run: make -j$(nproc) || make -j1 V=s
@@ -84,8 +76,8 @@ jobs:
         run: |
           f=$(ls bin/targets/ramips/mt7620/*${{ matrix.device }}*sysupgrade.bin | head -n1)
           sz=$(stat -c %s "$f"); echo "$f = $sz bytes"
-          [ "$sz" -le "$BUDGET_BYTES" ] || { echo "::error::image exceeds 7.75 MiB budget"; exit 1; }
-          [ "$sz" -le "$MAX_BYTES" ] || { echo "::error::image exceeds flash partition"; exit 1; }
+          [ "$sz" -le "$BUDGET_BYTES" ] || { echo "::error::image exceeds 6 MB target size"; exit 1; }
+          [ "$sz" -le "$MAX_BYTES" ] || { echo "::error::image exceeds 6 MB target size"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
