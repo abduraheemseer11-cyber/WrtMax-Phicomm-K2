@@ -31,7 +31,10 @@ jobs:
           pip3 install pycryptodome cryptography
 
       - name: Clone OpenWrt
-        run: git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" https://openwrt.org
+        run: |
+          HOST="github.com"
+          PATH_REPO="openwrt/openwrt.git"
+          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" "https://${HOST}/${PATH_REPO}"
 
       - name: Feeds
         working-directory: openwrt
@@ -89,3 +92,4 @@ jobs:
             openwrt/bin/targets/ramips/mt7620/*${{ matrix.device }}*.bin
             openwrt/bin/targets/ramips/mt7620/sha256sums
             openwrt/.config
+
