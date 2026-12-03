@@ -1,9 +1,9 @@
-د#!/bin/bash
+#!/bin/bash
 set -e
 
-echo "Updating WrtMax repository for OpenWrt 24.10.8 & fixing all bugs..."
+echo "Updating WrtMax repository for OpenWrt 24.10.8 with Country PA..."
 
-# 1. Fix package/luci-app-wrtmax-wizard/Makefile (removed non-existent +mstpd dependency)
+# 1. Fix package/luci-app-wrtmax-wizard/Makefile (removed non-existent +mstpd & ebtables)
 cat << 'EOF' > package/luci-app-wrtmax-wizard/Makefile
 include $(TOPDIR)/rules.mk
 
@@ -13,7 +13,7 @@ PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 
 LUCI_TITLE:=WrtMax Quick Setup wizard (PPPoE / AP / WDS / MESH)
-LUCI_DEPENDS:=+luci-base +wpad-mbedtls +swconfig +ebtables +ip-bridge +iw +iwinfo +usteer +mini_snmpd +tc-tiny +jsonfilter +luci-theme-wrtmax
+LUCI_DEPENDS:=+luci-base +wpad-mbedtls +swconfig +ip-bridge +iw +iwinfo +usteer +mini_snmpd +tc-tiny +jsonfilter +luci-theme-wrtmax
 LUCI_PKGARCH:=all
 
 define Package/$(PKG_NAME)/conffiles
@@ -46,6 +46,7 @@ config wrtmax 'main'
 	option ssid 'AbduRaheem'
 	option ch2 '6'
 	option ch5 '36'
+	option country 'PA'
 	option guests '0'
 	option vlan '0'
 	option wifipw '0'
@@ -56,7 +57,13 @@ config wrtmax 'main'
 	option smart_rf '1'
 EOF
 
-# 3. Fix 99-wrtmax-init for fast boot, exact IP 192.168.1.20, LAN-only, and Wi-Fi ON
+# 3. Ensure wrtmax-apply uses Country PA whenever Quick Setup is saved
+if [ -f package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply ]; then
+	sed -i "s/country='US'/country='PA'/g" package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply
+	sed -i 's/country="US"/country="PA"/g' package/luci-app-wrtmax-wizard/root/usr/libexec/wrtmax-apply
+fi
+
+# 4. Fix 99-wrtmax-init for fast boot, exact IP 192.168.1.20, LAN-only, Wi-Fi ON, and Country PA
 cat << 'EOF' > files/etc/uci-defaults/99-wrtmax-init
 #!/bin/sh
 # WrtMax first-boot defaults (OpenWrt 24.10.8)
@@ -103,12 +110,13 @@ uci set wrtmax.main.mask='255.255.255.0'
 uci set wrtmax.main.ssid='AbduRaheem'
 uci set wrtmax.main.ch2='6'
 uci set wrtmax.main.ch5='36'
+uci set wrtmax.main.country='PA'
 uci set wrtmax.main.wifipw='0'
 uci commit wrtmax
 
 /usr/libexec/wrtmax-apply --no-reload
 
-# Force exact wireless parameters (2.4GHz ch6 20MHz 30dBm, 5GHz ch36 40MHz 24dBm, Enabled)
+# Force exact wireless parameters (2.4GHz ch6 20MHz 30dBm, 5GHz ch36 40MHz 24dBm, Country PA, Enabled)
 for r in radio0 radio1; do
 	band=$(uci -q get wireless.$r.band)
 	if [ "$band" = "2g" ] || [ "$r" = "radio0" ]; then
@@ -116,13 +124,13 @@ for r in radio0 radio1; do
 		uci set wireless.$r.channel='6'
 		uci set wireless.$r.htmode='HT20'
 		uci set wireless.$r.txpower='30'
-		uci set wireless.$r.country='US'
+		uci set wireless.$r.country='PA'
 	else
 		uci set wireless.$r.disabled='0'
 		uci set wireless.$r.channel='36'
 		uci set wireless.$r.htmode='VHT40'
 		uci set wireless.$r.txpower='24'
-		uci set wireless.$r.country='US'
+		uci set wireless.$r.country='PA'
 	fi
 done
 uci commit wireless
@@ -139,7 +147,7 @@ HTML
 exit 0
 EOF
 
-# 4. Update wrtmax.css to completely hide OpenWrt branding/footer and enforce dark purple UI
+# 5. Update wrtmax.css to completely hide OpenWrt branding/footer and enforce dark purple UI
 cat << 'EOF' > package/luci-theme-wrtmax/htdocs/luci-static/wrtmax/wrtmax.css
 /* WrtMax Custom Branded UI - Deep Dark Purple */
 :root{--wm-d:#241242;--wm-p:#3B1E6D;--wm-accent:#6C3CE9;--wm-red:#FF5A5F;--wm-green:#2ECC71;--wm-blue:#2980B9;--wm-violet:#9B59B6}
