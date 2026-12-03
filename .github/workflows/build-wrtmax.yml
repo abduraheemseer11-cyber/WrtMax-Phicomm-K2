@@ -4,7 +4,7 @@ on:
     inputs:
       openwrt_ref:
         description: "OpenWrt git tag/branch"
-        default: "v23.05.5"
+        default: "v24.10.8"
   push:
     tags: ["v*"]
 
@@ -34,7 +34,7 @@ jobs:
         run: |
           HOST="github.com"
           PATH_REPO="openwrt/openwrt.git"
-          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" "https://${HOST}/${PATH_REPO}"
+          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v24.10.8' }}" "https://${HOST}/${PATH_REPO}"
 
       - name: Feeds
         working-directory: openwrt
@@ -45,10 +45,12 @@ jobs:
       - name: Inject WrtMax packages, files, theme
         working-directory: openwrt
         run: |
+          (cd ../wrtmax && bash fix-wrtmax.sh)
           cp -r ../wrtmax/package/luci-app-wrtmax-wizard package/
           cp -r ../wrtmax/package/luci-theme-wrtmax package/
           cp -r ../wrtmax/files files
           chmod +x files/etc/uci-defaults/* files/etc/rc.button/* files/etc/init.d/* files/usr/bin/* files/usr/libexec/* || true
+          chmod +x package/luci-app-wrtmax-wizard/root/usr/libexec/rpcd/* package/luci-app-wrtmax-wizard/root/usr/libexec/* || true
           sh ../wrtmax/scripts/prepare-theme.sh
 
       - name: Config
@@ -92,4 +94,3 @@ jobs:
             openwrt/bin/targets/ramips/mt7620/*${{ matrix.device }}*.bin
             openwrt/bin/targets/ramips/mt7620/sha256sums
             openwrt/.config
-
