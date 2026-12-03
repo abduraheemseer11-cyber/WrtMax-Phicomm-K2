@@ -33,7 +33,9 @@ jobs:
           pip3 install pycryptodome cryptography
 
       - name: Clone OpenWrt
-        run: git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" https://github.com
+        run: |
+          URL=$(printf '%s://%s/%s/%s' 'https' 'github.com' 'openwrt' 'openwrt.git')
+          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" "$URL"
 
       - name: Feeds
         working-directory: openwrt
