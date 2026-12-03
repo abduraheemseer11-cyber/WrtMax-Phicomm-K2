@@ -1,4 +1,4 @@
-# WrtMax diffconfig - ramips/mt7620 - Phicomm K2 v22.4 (OpenWrt 24.10.8)
+# WrtMax Slim diffconfig - ramips/mt7620 - Phicomm K2 v22.4 (OpenWrt 24.10.8)
 CONFIG_TARGET_ramips=y
 CONFIG_TARGET_ramips_mt7620=y
 CONFIG_TARGET_ROOTFS_SQUASHFS=y
@@ -20,18 +20,19 @@ CONFIG_KERNEL_NET_SCH_INGRESS=y
 CONFIG_KERNEL_BRIDGE=y
 CONFIG_KERNEL_BRIDGE_IGMP_SNOOPING=y
 
-# ---- Removed on purpose (Port 22 & 53 closed, lightweight 8MB) ----
+# ---- Removed on purpose (Port 22 & 53 closed, slim size) ----
 # CONFIG_PACKAGE_dropbear is not set
 # CONFIG_PACKAGE_dnsmasq is not set
 # CONFIG_PACKAGE_odhcpd-ipv6only is not set
 # CONFIG_PACKAGE_odhcp6c is not set
 # CONFIG_PACKAGE_ip6tables is not set
 # CONFIG_PACKAGE_ipv6helper is not set
-# CONFIG_PACKAGE_wpad-basic-mbedtls is not set
 # CONFIG_PACKAGE_luci-app-opkg is not set
 # CONFIG_PACKAGE_mstpd is not set
+# CONFIG_PACKAGE_usteer is not set
+# CONFIG_PACKAGE_kmod-gre is not set
 
-# ---- Busybox: tiny DHCPv4 server for PPPoE mode only (port 53 stays closed) ----
+# ---- Busybox: tiny DHCPv4 server for PPPoE mode only ----
 CONFIG_BUSYBOX_CUSTOM=y
 CONFIG_BUSYBOX_CONFIG_UDHCPD=y
 CONFIG_BUSYBOX_CONFIG_FEATURE_UDHCPD_BASE_IP_ON_MAC=n
@@ -46,9 +47,8 @@ CONFIG_PACKAGE_luci-theme-bootstrap=y
 CONFIG_PACKAGE_luci-app-wrtmax-wizard=y
 CONFIG_PACKAGE_luci-theme-wrtmax=y
 
-# ---- Wi-Fi & Roaming ----
-CONFIG_PACKAGE_wpad-mbedtls=y
-CONFIG_PACKAGE_usteer=y
+# ---- Lightweight Wi-Fi ----
+CONFIG_PACKAGE_wpad-basic-mbedtls=y
 CONFIG_PACKAGE_iwinfo=y
 CONFIG_PACKAGE_iw=y
 CONFIG_PACKAGE_wireless-regdb=y
@@ -65,7 +65,3 @@ CONFIG_PACKAGE_kmod-sched-core=y
 CONFIG_PACKAGE_kmod-sched=y
 CONFIG_PACKAGE_kmod-8021q=y
 CONFIG_PACKAGE_swconfig=y
-
-# ---- Monitoring & Tunnels ----
-CONFIG_PACKAGE_mini_snmpd=y
-CONFIG_PACKAGE_kmod-gre=y
