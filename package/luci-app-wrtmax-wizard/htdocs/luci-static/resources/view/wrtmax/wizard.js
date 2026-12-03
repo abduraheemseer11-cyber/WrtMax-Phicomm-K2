@@ -30,8 +30,10 @@ function wifiFields(mode) {
 	f.push({ k: 'ssid', l: 'SSID', t: 'text', h: '_2G / _5G suffix is added automatically' },
 		{ k: 'ch2', l: 'Channel-2GHz', t: 'select', o: CH2 },
 		{ k: 'ch5', l: 'Channel-5GHz', t: 'select', o: chans5() },
+		{ k: 'txpower2', l: '2.4GHz Maximum TX Power (dBm)', t: 'number', min: 1, max: 35, h: 'Requested ceiling; the radio hardware and Panama regulatory rules may clamp actual output' },
+		{ k: 'txpower5', l: '5GHz Maximum TX Power (dBm)', t: 'number', min: 1, max: 23, h: 'Requested ceiling; the radio hardware and Panama regulatory rules may clamp actual output' },
 		{ k: 'guests', l: 'MORE GUEST.SSID', t: 'select', o: GUESTS, h: 'Extra SSIDs per band (client-isolated)' });
-	if (mode !== 'pppoe') f.push({ k: 'vlan', l: 'Add VLAN', t: 'number', min: 0, max: 4094, step: 1, h: 'Enter a VLAN ID from 1 to 4094. Leave empty or enter 0 to disable VLAN tagging.' });
+	if (mode !== 'pppoe') f.push({ k: 'vlan', l: 'Add VLAN (0 = disabled)', t: 'number', min: 0, max: 4094, h: 'Enter a VLAN ID from 1 to 4094, or 0 to disable' });
 	if (mode === 'wds') f.push({ k: 'wds_type', l: 'WDS Type', t: 'select', o: [['sender', 'Sender'], ['receiver', 'Receiver']] },
 		{ k: 'wds_id', l: 'WDS ID (Sender)', t: 'text', h: 'Receiver: SSID of the Sender' },
 		{ k: 'enc', l: 'Encryption', t: 'select', o: [['none', 'None'], ['psk2', 'WPA2-PSK']] });
@@ -97,17 +99,13 @@ return view.extend({
 
 	field: function (f, c, again) {
 		var el, self = this;
-		if (f.t === 'select') {
+		if (f.t === 'number') {
+			el = E('input', { type: 'number', min: f.min, max: f.max, step: 1, value: c[f.k] == null ? '' : c[f.k], input: function (ev) { c[f.k] = ev.target.value; } });
+		} else if (f.t === 'select') {
 			el = E('select', { change: function (ev) { c[f.k] = ev.target.value; if (f.k === 'enc') again(); } },
 				f.o.map(function (o) { return E('option', { value: String(o[0]), selected: String(c[f.k]) === String(o[0]) }, o[1]); }));
 		} else if (f.t === 'check') {
 			el = E('input', { type: 'checkbox', checked: c[f.k] === '1', disabled: !!f.dis, change: function (ev) { c[f.k] = ev.target.checked ? '1' : '0'; again(); } });
-        } else if (f.t === 'number') {
-            el = E('input', {
-                type: 'number', min: f.min || 0, max: f.max || 65535, step: f.step || 1,
-                value: c[f.k] || '',
-                input: function (ev) { c[f.k] = ev.target.value; }
-            });
 		} else if (f.t === 'password') {
 			var inp = E('input', { type: 'password', value: c[f.k] || '', input: function (ev) { c[f.k] = ev.target.value; } });
 			el = E('span', {}, [inp, E('button', { 'class': 'cbi-button', type: 'button', click: function () { inp.type = inp.type === 'password' ? 'text' : 'password'; } }, '👁')]);
@@ -150,12 +148,8 @@ return view.extend({
 
 	run: function (apply) {
 		var c = this.cfg;
-        var vlanId = Number(c.vlan || '0');
-        if (!isFinite(vlanId) || Math.floor(vlanId) !== vlanId || vlanId < 0 || vlanId > 4094 || (c.vlan && vlanId === 0 && c.vlan !== '0')) {
-            ui.addNotification(null, E('p', _('VLAN ID must be between 1 and 4094.')), 'danger');
-            return;
-        }
-        c.vlan = String(vlanId || 0);
+		if (c.vlan !== undefined && c.vlan !== '' && (Number(c.vlan) < 0 || Number(c.vlan) > 4094 || !Number.isInteger(Number(c.vlan)))) { ui.addNotification(null, E('p', _('VLAN must be an integer from 0 to 4094.')), 'danger'); return; }
+		if (Number(c.txpower2 || 35) < 1 || Number(c.txpower2 || 35) > 35 || Number(c.txpower5 || 23) < 1 || Number(c.txpower5 || 23) > 23) { ui.addNotification(null, E('p', _('TX power must be 1–35 dBm on 2.4 GHz and 1–23 dBm on 5 GHz. Actual output remains limited by hardware and local regulations.')), 'danger'); return; }
 		if (c.wifipw === '1' && (c.wifipass || '').length < 8) { ui.addNotification(null, E('p', _('Wi-Fi password must be at least 8 characters.')), 'danger'); return; }
 		if (apply && !confirm(_('Apply now? Network and Wi-Fi will restart and this page may disconnect. If you changed the IP, reconnect at the new address.'))) return;
 		return (apply ? callApply : callSave)(c).then(function () {

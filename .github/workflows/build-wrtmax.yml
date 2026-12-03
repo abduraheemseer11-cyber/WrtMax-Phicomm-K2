@@ -9,7 +9,8 @@ on:
     tags: ["v*"]
 
 env:
-  MAX_BYTES: 6000000
+  # Phicomm K2 has 8 MiB flash; retain a safety margin for the firmware partition.
+  MAX_BYTES: 8060928
 
 jobs:
   build:
@@ -31,9 +32,7 @@ jobs:
 
       - name: Clone OpenWrt
         run: |
-          HOST="github.com"
-          PATH_REPO="openwrt/openwrt.git"
-          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v24.10.8' }}" "https://${HOST}/${PATH_REPO}"
+          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v24.10.8' }}" https://github.com/openwrt/openwrt.git
 
       - name: Feeds
         working-directory: openwrt
@@ -41,14 +40,14 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Inject WrtMax packages, files, theme
+      - name: Inject WrtMax packages, files and theme
         working-directory: openwrt
         run: |
           cp -r ../wrtmax/package/luci-app-wrtmax-wizard package/
           cp -r ../wrtmax/package/luci-theme-wrtmax package/
           cp -r ../wrtmax/files files
-          chmod +x files/etc/uci-defaults/* files/etc/rc.button/* files/etc/init.d/* files/usr/bin/* files/usr/libexec/* || true
-          chmod +x package/luci-app-wrtmax-wizard/root/usr/libexec/rpcd/* package/luci-app-wrtmax-wizard/root/usr/libexec/* || true
+          chmod 0755 files/etc/uci-defaults/* files/etc/rc.button/* files/etc/init.d/* files/usr/bin/* files/usr/libexec/* 2>/dev/null || true
+          chmod 0755 package/luci-app-wrtmax-wizard/root/usr/libexec/rpcd/* package/luci-app-wrtmax-wizard/root/usr/libexec/*
           sh ../wrtmax/scripts/prepare-theme.sh
 
       - name: Config
@@ -69,15 +68,16 @@ jobs:
         working-directory: openwrt
         run: make -j$(nproc) || make -j1 V=s
 
-      - name: Size check
+      - name: Validate firmware image
         working-directory: openwrt
         run: |
-          f=$(ls bin/targets/ramips/mt7620/*${{ matrix.device }}*sysupgrade.bin | head -n1)
-          sz=$(stat -c %s "$f"); echo "$f = $sz bytes"
-          if [ "$sz" -gt "$MAX_BYTES" ]; then
-            echo "::error::Image is ${sz} bytes; target is ${MAX_BYTES} bytes (6 MB decimal)."
-            exit 1
-          fi
+          set -eu
+          f=$(find bin/targets/ramips/mt7620 -maxdepth 1 -type f -name '*${{ matrix.device }}*sysupgrade.bin' | head -n1)
+          test -n "$f" && test -s "$f"
+          sz=$(stat -c %s "$f")
+          echo "$f = $sz bytes"
+          [ "$sz" -le "$MAX_BYTES" ] || { echo "::error::image exceeds safe 8 MiB flash budget"; exit 1; }
+          sha256sum "$f"
 
       - uses: actions/upload-artifact@v4
         if: always()

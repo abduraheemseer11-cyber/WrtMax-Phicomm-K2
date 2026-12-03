@@ -7,6 +7,10 @@ NORELOAD=0; [ "$1" = "--no-reload" ] && NORELOAD=1
 mode=$(g mode); ip=$(g ip); mask=$(g mask); ssid=$(g ssid)
 ch2=$(g ch2); ch5=$(g ch5); guests=$(g guests); vlan=$(g vlan)
 wifipw=$(g wifipw); wifipass=$(g wifipass); enc=$(g enc)
+country=$(g country); country=${country:-PA}
+tx2=$(g txpower2); tx2=${tx2:-35}; tx5=$(g txpower5); tx5=${tx5:-23}
+case "$tx2" in ''|*[!0-9]*) tx2=35;; esac; [ "$tx2" -le 35 ] || tx2=35
+case "$tx5" in ''|*[!0-9]*) tx5=23;; esac; [ "$tx5" -le 23 ] || tx5=23
 [ -z "$mode" ] && mode=ap
 
 add_vlan() { s=$(uci add network switch_vlan); uci set network.$s.device=switch0; uci set network.$s.vlan="$1"; uci set network.$s.ports="$2"; }
@@ -48,8 +52,7 @@ if [ "$mode" = pppoe ]; then
 	if [ -n "$D" ]; then uci set network.wan.peerdns=0; uci -q delete network.wan.dns; for x in $D; do uci add_list network.wan.dns=$x; done; fi
 else
 	uci set network.lan.ipaddr="$ip"; uci set network.lan.netmask="$mask"
-	uci -q delete network.lan.gateway
-	uci -q delete network.lan.dns
+	uci -q delete network.lan.gateway; uci -q delete network.lan.dns
 fi
 # firewall: attach wan zone to wan iface (pppoe only)
 i=0; while uci -q get firewall.@zone[$i] >/dev/null; do
@@ -99,15 +102,17 @@ ap_iface() { # name radio ssid network maxassoc
 	uci set wireless.$1.dtim_period=2
 	crypt $1
 }
-radio_set() { # radio ch htmode txp
-	uci set wireless.$1.channel=$2; uci set wireless.$1.htmode=$3
-	uci set wireless.$1.txpower=$4; uci set wireless.$1.disabled=0; uci set wireless.$1.cell_density=0
+radio_set() { # radio channel htmode requested_txpower_dBm
+	uci set wireless.$1.country="$country"
+	uci set wireless.$1.channel="$2"
+	uci set wireless.$1.htmode="$3"
+	uci set wireless.$1.txpower="$4"
+	uci set wireless.$1.disabled=0
+	uci set wireless.$1.cell_density=0
 }
 # optional guest VLAN bridge
 GNET=lan
-case "$vlan" in ''|0) vlan=0 ;; *[!0-9]*) logger -t wrtmax "Invalid VLAN ID; VLAN disabled"; vlan=0 ;; esac
-[ "$vlan" -ge 1 ] 2>/dev/null && [ "$vlan" -le 4094 ] 2>/dev/null || vlan=0
-if [ "$vlan" != 0 ] && [ "$mode" != pppoe ]; then
+if [ "${vlan:-0}" != 0 ] && [ "$mode" != pppoe ]; then
 	uci set network.wmvlan=interface; uci set network.wmvlan.proto=none; uci set network.wmvlan.device=br-wmv
 	uci -q delete network.wmvdev; uci set network.wmvdev=device; uci set network.wmvdev.name=br-wmv; uci set network.wmvdev.type=bridge
 	uci -q delete network.wmvdev.ports; uci add_list network.wmvdev.ports=br-lan.$vlan
@@ -115,9 +120,9 @@ if [ "$vlan" != 0 ] && [ "$mode" != pppoe ]; then
 	uci commit network; GNET=wmvlan
 fi
 
-[ -n "$R2" ] && { radio_set $R2 "$ch2" HT20 36; ap_iface wm_2g $R2 "${ssid}_2G" lan 25
+[ -n "$R2" ] && { radio_set $R2 "$ch2" HT20 "$tx2"; ap_iface wm_2g $R2 "${ssid}_2G" lan 25
 	n=1; while [ $n -le "${guests:-0}" ]; do ap_iface wm_2g_g$n $R2 "${ssid}_2G_Guest$n" $GNET 10; n=$((n+1)); done; }
-[ -n "$R5" ] && { radio_set $R5 "$ch5" VHT40 24; ap_iface wm_5g $R5 "${ssid}_5G" lan 35
+[ -n "$R5" ] && { radio_set $R5 "$ch5" VHT40 "$tx5"; ap_iface wm_5g $R5 "${ssid}_5G" lan 35
 	n=1; while [ $n -le "${guests:-0}" ]; do ap_iface wm_5g_g$n $R5 "${ssid}_5G_Guest$n" $GNET 10; n=$((n+1)); done; }
 
 case "$mode" in
@@ -144,7 +149,7 @@ uci set uhttpd.main.redirect_https="$([ "$(g https_redirect)" = 1 ] && echo 1 ||
 uci commit uhttpd
 
 [ "$NORELOAD" = 1 ] && exit 0
-/etc/init.d/network restart
-sleep 3; wifi reload
+/etc/init.d/network reload
+wifi reload
 /etc/init.d/wrtmax-dhcp restart 2>/dev/null
 /etc/init.d/uhttpd reload

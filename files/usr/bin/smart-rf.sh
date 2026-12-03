@@ -2,7 +2,7 @@
 # smart-rf.sh check  (cron, every 10 min)   |   smart-rf.sh watch (internal: restores power on first client)
 . /usr/lib/wrtmax/common.sh
 S=/tmp/smart-rf; mkdir -p $S
-[ "$(g smart_rf)" = 0 ] && exit 0
+[ "$(g smart_rf)" != 1 ] && exit 0
 ECO=$(g eco_hours);  ECO=${ECO:-4}
 SCAN=$(g scan_hours); SCAN=${SCAN:-6}
 
