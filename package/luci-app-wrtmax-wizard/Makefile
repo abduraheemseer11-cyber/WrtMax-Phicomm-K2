@@ -4,7 +4,7 @@ PKG_VERSION:=1.0.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 LUCI_TITLE:=WrtMax Quick Setup wizard (PPPoE / AP / WDS / MESH)
-LUCI_DEPENDS:=+luci-base +wpad-mesh-mbedtls +swconfig +ebtables +ip-bridge +iw +iwinfo +tc-tiny +jsonfilter +luci-theme-wrtmax
+LUCI_DEPENDS:=+luci-base +wpad-mesh-mbedtls +swconfig +ip-bridge +iw +iwinfo +jsonfilter +luci-theme-wrtmax
 LUCI_PKGARCH:=all
 define Package/$(PKG_NAME)/conffiles
 /etc/config/wrtmax

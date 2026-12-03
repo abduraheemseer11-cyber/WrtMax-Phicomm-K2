@@ -10,7 +10,6 @@ on:
 
 env:
   MAX_BYTES: 6000000
-  BUDGET_BYTES: 6000000
 
 jobs:
   build:
@@ -45,7 +44,6 @@ jobs:
       - name: Inject WrtMax packages, files, theme
         working-directory: openwrt
         run: |
-          (cd ../wrtmax && bash fix-wrtmax.sh)
           cp -r ../wrtmax/package/luci-app-wrtmax-wizard package/
           cp -r ../wrtmax/package/luci-theme-wrtmax package/
           cp -r ../wrtmax/files files
@@ -76,10 +74,13 @@ jobs:
         run: |
           f=$(ls bin/targets/ramips/mt7620/*${{ matrix.device }}*sysupgrade.bin | head -n1)
           sz=$(stat -c %s "$f"); echo "$f = $sz bytes"
-          [ "$sz" -le "$BUDGET_BYTES" ] || { echo "::error::image exceeds 6 MB target size"; exit 1; }
-          [ "$sz" -le "$MAX_BYTES" ] || { echo "::error::image exceeds 6 MB target size"; exit 1; }
+          if [ "$sz" -gt "$MAX_BYTES" ]; then
+            echo "::error::Image is ${sz} bytes; target is ${MAX_BYTES} bytes (6 MB decimal)."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: WrtMax-${{ matrix.device }}
           path: |

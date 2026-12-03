@@ -15,14 +15,14 @@ To change the logo, overwrite those two files (keep them small – every KB come
    This workflow targets the official `phicomm_k2-v22.4` device profile. Do not flash it on a different K2 revision
    unless you have verified that the OpenWrt device profile and flash layout match.
 
-The workflow enforces a strict 6,000,000-byte sysupgrade-image target. If the selected packages exceed this limit, CI will stop rather than silently ship an oversized image.
+The workflow enforces a strict 6,000,000-byte (decimal) sysupgrade-image target. If the selected packages exceed this limit, CI will stop rather than silently ship an oversized image.
 
 ## 3. Defaults after flashing
 * Mode: Access Point, IP `192.168.1.20/24`, DHCP off, all 5 ports in `br-lan`
   (blue WAN port = uplink to MikroTik).
 * Wi-Fi (open): `AbduRaheem_2G` ch6 HT20 / `AbduRaheem_5G` ch36 VHT40, client isolation. 802.11s uses the mesh-capable wpad variant.
 * Open `http://192.168.1.20` → WrtMax Quick Setup. Set a strong root password before exposing the management interface to an untrusted network (there is no SSH fallback).
-* Optional usteer, mini_snmpd and mstpd services were removed from this slim profile to reduce flash usage; bridge STP remains handled by the kernel.
+* Optional usteer, mini_snmpd, mstpd, ebtables and tc-based QoS services are omitted from this slim profile to reduce flash usage; bridge STP remains handled by the kernel. The port isolation logic remains, but optional L2 ebtables filtering and tc QoS are not included.
 
 ## 4. Honest limitations (read before flashing)
 * **Not built or tested on physical hardware in this session.** Shell, JavaScript and theme-injection checks pass, but GitHub Actions must confirm package resolution, final image size and device boot.
