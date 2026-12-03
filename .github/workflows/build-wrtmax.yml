@@ -9,9 +9,7 @@ on:
     tags: ["v*"]
 
 env:
-  # PSG1218 firmware partition = 7872k = 8060928 bytes (hard flash limit)
   MAX_BYTES: 8060928
-  # Soft budget you asked for (7.75 MiB); build FAILS above this
   BUDGET_BYTES: 8126464
 
 jobs:
@@ -20,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [phicomm_k2, phicomm_psg1218b]
+        device: [phicomm_k2-v22.4]
     steps:
       - uses: actions/checkout@v4
         with: { path: wrtmax }
@@ -33,9 +31,7 @@ jobs:
           pip3 install pycryptodome cryptography
 
       - name: Clone OpenWrt
-        run: |
-          URL=$(printf '%s://%s/%s/%s' 'https' 'github.com' 'openwrt' 'openwrt.git')
-          git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" "$URL"
+        run: git clone --depth 1 --branch "${{ github.event.inputs.openwrt_ref || 'v23.05.5' }}" https://openwrt.org
 
       - name: Feeds
         working-directory: openwrt
@@ -85,7 +81,6 @@ jobs:
           sz=$(stat -c %s "$f"); echo "$f = $sz bytes"
           [ "$sz" -le "$BUDGET_BYTES" ] || { echo "::error::image exceeds 7.75 MiB budget"; exit 1; }
           [ "$sz" -le "$MAX_BYTES" ] || { echo "::error::image exceeds flash partition"; exit 1; }
-          echo "Free overlay is what remains of the partition after squashfs; keep image < ~6.8 MiB for settings headroom."
 
       - uses: actions/upload-artifact@v4
         with:
