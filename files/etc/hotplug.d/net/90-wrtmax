@@ -1,0 +1,13 @@
+#!/bin/sh
+# Re-apply shield / QoS when a wireless netdev appears (AP interfaces come up after boot)
+[ "$ACTION" = add ] || exit 0
+case "$INTERFACE" in wlan*) ;; *) exit 0 ;; esac
+[ -e /tmp/wrtmax/hp.lock ] && exit 0
+mkdir -p /tmp/wrtmax
+touch /tmp/wrtmax/hp.lock
+(
+	sleep 5
+	/usr/sbin/wrtmax-shield apply
+	/usr/sbin/wrtmax-qos apply
+	rm -f /tmp/wrtmax/hp.lock
+) </dev/null >/dev/null 2>&1 &

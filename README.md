@@ -1,33 +1,97 @@
-# WrtMax – OpenWrt firmware for Phicomm K2 v22.4 (PSG1218, MT7620A, 8 MB / 64 MB)
+# WrtMax-Phicomm-K2
 
-Custom OpenWrt 24.10.8 build with the WrtMax Quick Setup interface (PPPoE / Access Point / WDS / 802.11s Mesh), branded LuCI theme, Panama regulatory country defaults, and MikroTik-friendly AP defaults.
+**WrtMax Firmware Solutions** - custom OpenWrt **v23.05.5** firmware, compiled from source by GitHub Actions,
+for the **Phicomm K2 (PSG1218)**: MT7620A @ 580 MHz, 64 MB RAM, **8 MB flash**, MT7612E 5 GHz.
+Technical support: **776 538 297**
 
-## Build with GitHub Actions
-1. Upload this repository to GitHub.
-2. Open **Actions → Build WrtMax (Phicomm K2) → Run workflow**.
-3. Download the `WrtMax-phicomm_k2-v22.4` artifact and select the `sysupgrade.bin` image.
+Output: `WrtMax-K2-sysupgrade.bin` (build fails if it is larger than **7.6 MiB**).
 
-The build checks that the image exists, is non-empty, and stays within the safe flash budget for the 8 MiB device. Firmware larger than 6,000,000 bytes is allowed; the check is not a 6 MB limit.
+## Build (GitHub)
 
-## Default settings
-- Operation mode: Access Point.
-- Management IP: `192.168.1.20/24`.
-- DHCP server: disabled in AP mode; connect the uplink to the MikroTik network.
-- Wi-Fi SSIDs: `AbduRaheem_2G` on channel 6 / HT20 and `AbduRaheem_5G` on channel 36 / VHT40.
-- Regulatory country: **Panama (`PA`)** for both radios.
-- Requested maximum TX power: **35 dBm (2.4 GHz)** and **23 dBm (5 GHz)**. These are configuration ceilings; actual RF output is limited by the K2 radio hardware, calibration, antenna characteristics and the regulatory database. The device cannot physically transmit 35 dBm (3.16 W) on 2.4 GHz. No regulatory database or calibration bypass is included.
-- Smart RF power reduction and automatic channel changes: disabled by default so they do not override the requested settings.
-- Quick Setup has numeric VLAN entry (0 disables; 1–4094 are valid) and no IPv4 Gateway field.
+1. Create a new GitHub repository and upload the *contents* of this folder (zip upload from Windows is fine:
+   the workflow restores LF line endings and executable bits itself).
+2. Open **Actions -> Build WrtMax Phicomm K2 firmware -> Run workflow** (or just push to `main`).
+3. Download the artifact `WrtMax-Phicomm-K2-firmware` (about 2-3 hours on a hosted runner; later runs reuse the cache).
+   Pushing a tag such as `v1.0` also publishes a GitHub Release.
 
-Open `http://192.168.1.20` to reach Quick Setup. This build intentionally omits Dropbear SSH and dnsmasq; set a strong LuCI root password immediately after first login.
+Local build (Ubuntu 22.04, ~25 GB free): `./build.sh` (stages: `prepare`, `config`, `compile`).
 
-## Performance and startup changes
-- Removed the generated delayed Wi-Fi boot service that rewrote both radio configs and reloaded Wi-Fi a second time.
-- Removed missing-package startup calls and made optional ebtables rules conditional on ebtables actually being installed.
-- Avoided minifying the entire Bootstrap CSS bundle; only the compact WrtMax skin is appended once. Expensive visual transitions and shadows are disabled.
-- Smart RF cron task exits immediately unless explicitly enabled.
+The workflow stops early, with a readable message, when: a package name in `required-symbols.txt` did not survive
+`make defconfig`; country `CT` is missing from `regulatory.db`; SSH/HTTPS pieces are present in the rootfs; the logo
+exceeds 18 KB / favicon 5 KB; or the image exceeds 7.6 MiB.
 
-## Important limitations and validation
-- 35 dBm is a requested upper setting, not a promise of 35 dBm conducted/EIRP output. The K2's radio hardware and Panama regulatory limits will clamp it. Verify actual output with `iwinfo`/`iw` on the router.
-- The source ZIP has been syntax-checked and archive-validated, but a full OpenWrt compile and physical-router boot/RF test have not been performed in this environment. The ZIP does not claim that the boot time is proven to be under a specific number of seconds. Measure boot on the actual router; if it remains slow, provide a serial boot log for the remaining blocking service to be identified.
-- The image is intended for the exact Phicomm K2 v22.4 target configured in the workflow. Do not flash it to K2P or another hardware revision/profile.
+## Defaults (baked into the squashfs - they return after every factory reset / Reset button)
+
+| Item | Value |
+|---|---|
+| Hostname / LAN | `WrtMax-K2` / `192.168.1.20/24`, DHCP server **off** (drop-in AP), all 5 ports are LAN |
+| 2.4 GHz | `AbduRaheem_2G`, open, channel 6, HT20, 20 dBm |
+| 5 GHz | `AbduRaheem_5G`, open, channel 36, VHT40, 23 dBm |
+| Regulatory | country `CT` (Super Channel) |
+| Web | uhttpd `0.0.0.0:80` only. No dropbear (SSH), no TLS, tcp/22 and tcp/443 dropped by the firewall |
+| Firewall | fw4, flow offloading on, tuned `sysctl` for 64 MB (`min_free_kbytes=4096`, `nf_conntrack_max=8192`, `vfs_cache_pressure=150`) |
+
+## Control center (LuCI -> WrtMax)
+
+Language button in the header (العربية / English) translates menus, tabs and page contents live and flips to RTL.
+Logo + favicon in login screen, header and dashboard; support number pinned in the footer of every page.
+
+| View | File |
+|---|---|
+| Dashboard | `view/wrtmax/dashboard.js` |
+| Quick Mode wizard (AP, WISP/Repeater, Home Router PPPoE/DHCP, Wireless Bridge Relayd/WDS) | `quick.js` -> `/usr/sbin/wrtmax-mode` |
+| Wi-Fi & Super Channel (CT toggle, ch 1-14 / 36-177, HT/VHT, TX power to 27 dBm, up to 8 SSIDs, 11r/k/v, 802.11s mesh, driver control) | `wifi.js` |
+| Clients & Bandwidth (per-client HTB + fq_codel down/up limits, block) | `clients.js` -> `wrtmax-qos` |
+| Ports & Loop Guard | `ports.js` -> `wrtmax-loopguard` (C) |
+| Network Shield (rogue DHCP, ARP spoof, NetCut, MAC block) | `security.js` -> `wrtmax-shield` (nft bridge table) |
+| Power & Watchdog (CPU governor, watchdog, MNDP) | `system.js` -> `wrtmax-cpugov`, `wrtmax-watchdog`, `wrtmax-mndp` (C) |
+| Tools (Wi-Fi analyzer, ping, reboot, factory reset) | `tools.js` |
+| About & Support | `about.js` |
+
+Backend: rpcd plugin `/usr/libexec/rpcd/wrtmax` (ubus object `wrtmax`), ACL `luci-app-wrtmax`.
+
+## Repository layout
+
+```
+build.sh  packages.config  required-symbols.txt
+.github/workflows/build.yml
+patches/901-wireless-regdb-superchannel.patch   patches/902-mac80211-mt76-superchannel.patch
+config/superchannel/        sources of the two patches (CT country block, injector, signature relaxer)
+kernel/config-5.15.append   appended to target/linux/ramips/mt7620/config-5.15
+package/wrtmax/             wrtmax-loopguard (C), wrtmax-mndp (C)
+files/                      root filesystem overlay (configs, init, uci-defaults, LuCI app, assets)
+scripts/                    verify-syntax.sh verify-config.sh verify-rootfs.sh check-size.sh superchannel.py
+                            patch-luci-theme.py regdb-has-country.py check-i18n.py i18n/ optimize-assets.py
+assets/                     original logo
+```
+
+`scripts/verify-syntax.sh` runs the static checks (shell, JS, JSON, YAML, C with `-Werror`, patches, asset sizes,
+Arabic coverage). It runs first in CI.
+
+## Flashing
+
+Breed web recovery (`192.168.1.1`, hold Reset while powering on) -> *Firmware update* -> select
+`WrtMax-K2-sysupgrade.bin`; or from an existing OpenWrt: LuCI -> System -> Backup / Flash Firmware.
+Then open `http://192.168.1.20`. **Set an administrator password first** (the dashboard warns until you do).
+
+## Design decisions and honest limits
+
+* **Flow offloading** is enabled as modules (`kmod-nf-flow`, `kmod-nft-offload`, firewall `flow_offloading '1'`), not
+  `CONFIG_NF_FLOW_TABLE=y`: a built-in symbol breaks OpenWrt's kmod packaging step. It is *software* offloading;
+  the MT7620 has no hardware NAT in OpenWrt 23.05.
+* **CPU frequency scaling:** the kernel fragment requests cpufreq as asked, but the MT7620A has a fixed PLL and
+  no upstream cpufreq driver, so kconfig drops the symbols. `wrtmax-cpugov` uses the sysfs interface when it exists
+  and otherwise switches an emulated profile (softirq budget tuning only). The UI says which mode is active.
+* **Super Channel:** the two patches are *new-file* patches (always apply); `scripts/superchannel.py` then wires them
+  into the wireless-regdb build so `regulatory.db` contains country `CT`, and the build fails if it does not.
+  CT allows ch 1-14, 36-177 and 30 dBm EIRP, but real output power is limited by the radio hardware. **Using it must
+  comply with the radio regulations where the device is operated.**
+* **QoS** shapes Wi-Fi clients always; wired devices only in Router/WISP mode (in AP mode wired traffic is switched in
+  the hardware switch and never reaches the CPU).
+* **Loop guard** detects loops on the switch VLAN netdevs and isolates the busiest *downlink* port via
+  `swconfig ... set disable 1`. It relies on the switch driver exposing `disable`, `recv_good`, `tr_good`.
+* `uhttpd-mod-ubus` is kept (LuCI cannot work without it); it has no TLS. `iptables-mod-conntrack-extra` and `lldpd`
+  are not included: the shaping/shield code uses `tc u32` and native nftables, and `wrtmax-mndp` provides Winbox
+  discovery, which saves flash.
+* Open default Wi-Fi + plain HTTP admin + no default password is exactly as specified, but it is not a secure
+  configuration. Set an admin password and a Wi-Fi password for anything beyond bench use.

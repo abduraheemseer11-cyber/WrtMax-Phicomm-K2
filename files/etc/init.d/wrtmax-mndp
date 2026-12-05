@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+START=96
+STOP=10
+USE_PROCD=1
+PROG=/usr/sbin/wrtmax-mndp
+
+start_service() {
+	[ "$(uci -q get wrtmax.mndp.enabled)" = 0 ] && return 0
+	local id iv ver
+	id=$(uci -q get wrtmax.mndp.identity)
+	[ -n "$id" ] || id=$(uci -q get system.@system[0].hostname)
+	[ -n "$id" ] || id=WrtMax-K2
+	iv=$(uci -q get wrtmax.mndp.interval); iv=${iv:-30}
+	ver=$(cat /etc/wrtmax_release 2>/dev/null | head -n1)
+	procd_open_instance
+	procd_set_param command $PROG -f -i br-lan -n "$id" -v "${ver:-WrtMax 1.0}" -p "OpenWrt" -b "Phicomm K2 PSG1218" -t "$iv"
+	procd_set_param respawn
+	procd_close_instance
+}
+
+service_triggers() { procd_add_reload_trigger wrtmax; }

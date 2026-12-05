@@ -1,0 +1,67 @@
+#!/bin/sh
+# wrtmax-cpugov - CPU governor / power profile manager (independent of Wi-Fi settings)
+# usage: wrtmax-cpugov apply | list | status | set <governor>
+# Native mode: writes /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor.
+# MT7620A has a fixed PLL and mainline Linux has no cpufreq driver for it, so the
+# sysfs interface normally does not exist.  In that case the same four profile names
+# switch an "emulated" profile built from network softirq tuning only.
+CG=/sys/devices/system/cpu/cpu0/cpufreq
+GOVS="performance ondemand powersave schedutil"
+
+native() { [ -w "$CG/scaling_governor" ]; }
+current() { uci -q get wrtmax.cpugov.governor || echo ondemand; }
+
+apply_emulated() {
+	local budget weight
+	case "$1" in
+		performance) budget=600; weight=64 ;;
+		powersave)   budget=150; weight=32 ;;
+		*)           budget=300; weight=64 ;;
+	esac
+	echo $budget > /proc/sys/net/core/netdev_budget 2>/dev/null
+	echo $weight > /proc/sys/net/core/dev_weight 2>/dev/null
+}
+
+do_apply() {
+	local g f
+	g=$(current)
+	if native; then
+		for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+			echo "$g" > "$f" 2>/dev/null
+		done
+		logger -t wrtmax-cpugov "native governor: $g"
+	else
+		apply_emulated "$g"
+		logger -t wrtmax-cpugov "emulated profile: $g (no cpufreq driver on this SoC)"
+	fi
+}
+
+case "$1" in
+	apply) do_apply ;;
+	list) native && cat $CG/scaling_available_governors || echo "$GOVS" ;;
+	set)
+		case " $GOVS " in *" $2 "*) ;; *) echo "ERROR: unknown governor"; exit 1 ;; esac
+		uci set wrtmax.cpugov=cpugov
+		uci set wrtmax.cpugov.governor="$2"
+		uci commit wrtmax
+		do_apply; echo OK ;;
+	status)
+		if native; then
+			echo "mode=native"
+			echo "governor=$(cat $CG/scaling_governor)"
+			echo "freq_khz=$(cat $CG/scaling_cur_freq 2>/dev/null)"
+			echo "min_khz=$(cat $CG/cpuinfo_min_freq 2>/dev/null)"
+			echo "max_khz=$(cat $CG/cpuinfo_max_freq 2>/dev/null)"
+			echo "available=$(cat $CG/scaling_available_governors)"
+		else
+			echo "mode=emulated"
+			echo "governor=$(current)"
+			echo "freq_khz=$(awk -F: '/cpu MHz/{printf "%d", $2*1000; exit}' /proc/cpuinfo 2>/dev/null)"
+			echo "min_khz="
+			echo "max_khz="
+			echo "available=$GOVS"
+		fi
+		echo "netdev_budget=$(cat /proc/sys/net/core/netdev_budget 2>/dev/null)"
+		echo "dev_weight=$(cat /proc/sys/net/core/dev_weight 2>/dev/null)" ;;
+	*) echo "usage: $0 apply|list|status|set <governor>"; exit 1 ;;
+esac

@@ -1,0 +1,158 @@
+#!/bin/sh
+# WrtMax Firmware Solutions - permanent defaults.
+# Lives in the read-only squashfs, so it runs again after EVERY factory reset.
+# Technical support: 776 538 297
+LOGF=/tmp/wrtmax-defaults.log
+log() { echo "[wrtmax-defaults] $*" >> $LOGF; logger -t wrtmax-defaults "$*"; }
+
+mkdir -p /etc/wrtmax /tmp/wrtmax
+
+# ------------------------------------------------------------------ 0. wireless config must exist
+if ! uci -q show wireless 2>/dev/null | grep -q '=wifi-device'; then
+	/sbin/wifi config >/dev/null 2>&1
+fi
+
+# ------------------------------------------------------------------ 1. remember the stock switch layout
+SW=$(uci -q get network.@switch[0].name)
+LAN_PORTS=""; WAN_PORTS=""; CPU=""
+i=0
+while uci -q get "network.@switch_vlan[$i]" >/dev/null 2>&1; do
+	vl=$(uci -q get "network.@switch_vlan[$i].vlan")
+	[ -n "$vl" ] || vl=$(uci -q get "network.@switch_vlan[$i].vid")
+	pl=$(uci -q get "network.@switch_vlan[$i].ports")
+	for p in $pl; do
+		case "$p" in
+			*t) CPU="$p" ;;
+			*) [ "$vl" = 1 ] && LAN_PORTS="$LAN_PORTS $p"
+			   [ "$vl" = 2 ] && WAN_PORTS="$WAN_PORTS $p" ;;
+		esac
+	done
+	i=$((i+1))
+done
+WAN_DEV=$(uci -q get network.wan.device); [ -n "$WAN_DEV" ] || WAN_DEV=$(uci -q get network.wan.ifname); [ -n "$WAN_DEV" ] || WAN_DEV=eth0.2
+LAN_DEV=eth0.1
+if [ -n "$SW" ]; then
+	cat > /etc/wrtmax/switch.conf <<EOS
+SWITCH="$SW"
+CPU="$CPU"
+LAN_PORTS="$(echo $LAN_PORTS)"
+WAN_PORTS="$(echo $WAN_PORTS)"
+WAN_DEV="$WAN_DEV"
+LAN_DEV="$LAN_DEV"
+EOS
+	log "switch $SW lan=[$LAN_PORTS ] wan=[$WAN_PORTS ] cpu=$CPU"
+else
+	log "no swconfig switch found - port merge disabled"
+fi
+
+# ------------------------------------------------------------------ 2. system identity
+uci set system.@system[0].hostname='WrtMax-K2'
+uci set system.@system[0].description='WrtMax Firmware Solutions - Phicomm K2'
+uci set system.@system[0].notes='Support: 776 538 297'
+
+# ------------------------------------------------------------------ 3. network: static LAN 192.168.1.20, drop-in AP, 5 LAN ports
+uci set network.lan.proto='static'
+uci set network.lan.ipaddr='192.168.1.20'
+uci set network.lan.netmask='255.255.255.0'
+uci -q delete network.lan.ip6assign
+uci -q delete network.lan.gateway
+uci -q delete network.globals.ula_prefix
+uci -q delete network.wan
+uci -q delete network.wan6
+if [ -n "$SW" ]; then
+	while uci -q get "network.@switch_vlan[0]" >/dev/null 2>&1; do uci -q delete "network.@switch_vlan[0]"; done
+	uci set network.wrtmax_vlan1=switch_vlan
+	uci set network.wrtmax_vlan1.device="$SW"
+	uci set network.wrtmax_vlan1.vlan='1'
+	uci set network.wrtmax_vlan1.ports="$(echo $LAN_PORTS $WAN_PORTS $CPU)"
+fi
+uci commit network
+
+# ------------------------------------------------------------------ 4. DHCP server OFF on LAN (safe drop-in AP / bridge)
+uci -q get dhcp.lan >/dev/null 2>&1 || { uci set dhcp.lan=dhcp; uci set dhcp.lan.interface='lan'; }
+uci set dhcp.lan.ignore='1'
+uci commit dhcp
+/etc/init.d/dnsmasq disable 2>/dev/null
+
+# ------------------------------------------------------------------ 5. wireless: AbduRaheem_2G / AbduRaheem_5G, open, ch 6 / 36
+band_of() {
+	local r="$1" b hw ch
+	b=$(uci -q get wireless.$r.band)
+	case "$b" in 2g|5g) echo "$b"; return ;; esac
+	hw=$(uci -q get wireless.$r.hwmode)
+	case "$hw" in *11g*|*11b*) echo 2g; return ;; *11a*) echo 5g; return ;; esac
+	ch=$(uci -q get wireless.$r.channel)
+	case "$ch" in ''|auto) echo 2g ;; *) [ "$ch" -le 14 ] 2>/dev/null && echo 2g || echo 5g ;; esac
+}
+
+for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+	uci -q delete wireless.$s
+done
+n2=0; n5=0
+for r in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+	b=$(band_of $r)
+	uci -q delete wireless.$r.disabled
+	uci set wireless.$r.country='CT'
+	uci set wireless.$r.cell_density='0'
+	if [ "$b" = 2g ] && [ $n2 -eq 0 ]; then
+		n2=1
+		uci set wireless.$r.channel='6'
+		uci set wireless.$r.htmode='HT20'
+		uci set wireless.$r.txpower='20'
+		uci set wireless.wrtmax_ap_2g=wifi-iface
+		uci set wireless.wrtmax_ap_2g.device="$r"
+		uci set wireless.wrtmax_ap_2g.network='lan'
+		uci set wireless.wrtmax_ap_2g.mode='ap'
+		uci set wireless.wrtmax_ap_2g.ssid='AbduRaheem_2G'
+		uci set wireless.wrtmax_ap_2g.encryption='none'
+	elif [ "$b" = 5g ] && [ $n5 -eq 0 ]; then
+		n5=1
+		uci set wireless.$r.channel='36'
+		uci set wireless.$r.htmode='VHT40'
+		uci set wireless.$r.txpower='23'
+		uci set wireless.wrtmax_ap_5g=wifi-iface
+		uci set wireless.wrtmax_ap_5g.device="$r"
+		uci set wireless.wrtmax_ap_5g.network='lan'
+		uci set wireless.wrtmax_ap_5g.mode='ap'
+		uci set wireless.wrtmax_ap_5g.ssid='AbduRaheem_5G'
+		uci set wireless.wrtmax_ap_5g.encryption='none'
+	fi
+done
+uci commit wireless
+log "wireless defaults written (2g=$n2 5g=$n5)"
+
+# ------------------------------------------------------------------ 6. HTTP :80 only - no HTTPS, no SSH
+uci -q delete uhttpd.main.listen_http
+uci add_list uhttpd.main.listen_http='0.0.0.0:80'
+uci -q delete uhttpd.main.listen_https
+uci -q delete uhttpd.main.redirect_https
+uci -q delete uhttpd.main.cert
+uci -q delete uhttpd.main.key
+uci -q delete uhttpd.defaults
+uci commit uhttpd
+rm -f /etc/uhttpd.crt /etc/uhttpd.key
+uci -q delete dropbear.@dropbear[0] 2>/dev/null
+
+# ------------------------------------------------------------------ 7. LuCI defaults
+uci -q set luci.main.mediaurlbase='/luci-static/bootstrap'
+uci commit luci 2>/dev/null
+
+# ------------------------------------------------------------------ 8. WrtMax runtime config + services + cron
+[ -f /etc/config/wrtmax ] || touch /etc/config/wrtmax
+uci -q get wrtmax.mode >/dev/null 2>&1 || uci set wrtmax.mode=wrtmax
+uci set wrtmax.mode.name='ap'
+uci commit wrtmax
+
+/etc/init.d/wrtmax-boot enable
+/etc/init.d/wrtmax-loopguard enable
+/etc/init.d/wrtmax-mndp enable
+
+mkdir -p /etc/crontabs
+grep -q wrtmax-watchdog /etc/crontabs/root 2>/dev/null || echo '* * * * * /usr/sbin/wrtmax-watchdog' >> /etc/crontabs/root
+/etc/init.d/cron enable 2>/dev/null
+
+# executable bits (protects against archives that lost them)
+chmod +x /usr/sbin/wrtmax-* /usr/libexec/rpcd/wrtmax /etc/init.d/wrtmax-* /etc/hotplug.d/net/90-wrtmax 2>/dev/null
+
+log "WrtMax defaults applied"
+exit 0

@@ -1,8 +1,0 @@
-#!/bin/sh
-# Flag downstream per-port VLAN netdevs as "isolated" bridge ports:
-# isolated ports cannot talk to each other, only to non-isolated ports (uplink / Wi-Fi AP bridge side).
-. /usr/lib/wrtmax/common.sh
-[ "$(g iso)" = 1 ] || exit 0
-for p in $(ls /sys/class/net/br-lan/brif 2>/dev/null | grep -E '^eth0\.1[0-4]$'); do
-	bridge link set dev "$p" isolated on
-done

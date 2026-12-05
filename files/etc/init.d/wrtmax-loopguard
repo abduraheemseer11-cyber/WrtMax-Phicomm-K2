@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+START=95
+STOP=10
+USE_PROCD=1
+PROG=/usr/sbin/wrtmax-loopguard
+
+start_service() {
+	local SWITCH= CPU= LAN_PORTS= WAN_PORTS= WAN_DEV=eth0.2 LAN_DEV=eth0.1
+	[ -f /etc/wrtmax/switch.conf ] && . /etc/wrtmax/switch.conf
+	[ "$(uci -q get wrtmax.loopguard.enabled)" = 0 ] && return 0
+	[ -n "$SWITCH" ] || return 0
+
+	local up down ifs iv mx rc
+	up=$(uci -q get wrtmax.loopguard.uplink_ports)
+	[ -n "$up" ] || up="$WAN_PORTS"
+	down="$LAN_PORTS $WAN_PORTS"
+	iv=$(uci -q get wrtmax.loopguard.interval); iv=${iv:-200}
+	mx=$(uci -q get wrtmax.loopguard.max_isolate); mx=${mx:-2}
+	rc=$(uci -q get wrtmax.loopguard.auto_recover); rc=${rc:-0}
+
+	procd_open_instance
+	procd_set_param command $PROG -f -s "$SWITCH" -i "$LAN_DEV"
+	if [ "$(uci -q get wrtmax.mode.name)" = router ] || [ "$(uci -q get wrtmax.mode.name)" = wisp ]; then
+		procd_append_param command -i "$WAN_DEV"
+	fi
+	procd_append_param command -U "$up" -D "$down" -t "$iv" -m "$mx" -r "$rc"
+	procd_set_param respawn
+	procd_close_instance
+}
+
+service_triggers() { procd_add_reload_trigger wrtmax; }

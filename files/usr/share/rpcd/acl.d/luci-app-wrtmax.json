@@ -1,0 +1,24 @@
+{
+	"luci-app-wrtmax": {
+		"description": "WrtMax Control Center",
+		"read": {
+			"ubus": {
+				"wrtmax": [ "*" ],
+				"system": [ "board", "info" ],
+				"network.wireless": [ "status" ],
+				"network.interface": [ "dump" ],
+				"iwinfo": [ "info", "scan", "freqlist", "txpowerlist", "countrylist", "assoclist" ],
+				"luci": [ "getBoardJSON" ]
+			},
+			"uci": [ "wrtmax", "wireless", "network", "dhcp", "firewall", "system" ],
+			"file": {
+				"/etc/openwrt_release": [ "read" ],
+				"/etc/wrtmax_release": [ "read" ]
+			}
+		},
+		"write": {
+			"ubus": { "wrtmax": [ "*" ] },
+			"uci": [ "wrtmax" ]
+		}
+	}
+}

@@ -1,0 +1,375 @@
+#!/bin/sh
+# rpcd exec plugin: ubus object "wrtmax"  (WrtMax Control Center backend)
+. /usr/share/libubox/jshn.sh
+. /lib/functions.sh
+
+SWCONF=/etc/wrtmax/switch.conf
+LG=/tmp/wrtmax/loopguard.json
+mkdir -p /tmp/wrtmax
+
+is_ipv4() { echo "$1" | grep -Eq '^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$'; }
+is_mac()  { echo "$1" | grep -Eq '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'; }
+bg() { ( sleep 2; "$@" ) </dev/null >/dev/null 2>&1 & }
+lc() { echo "$1" | tr 'A-Z' 'a-z'; }
+
+ap_ifaces() { iw dev 2>/dev/null | awk '$1=="Interface"{i=$2} $1=="type"&&$2=="AP"{print i}'; }
+
+reply_msg() { # ok(0/1) message
+	json_init
+	json_add_boolean ok "$1"
+	json_add_string message "$2"
+	json_dump
+}
+
+# ---------------------------------------------------------------- status
+m_status() {
+	local up l1 l5 l15 mt mf mb mc ma temp rx tx mode lan_ip wan_ip c2=0 c5=0 i n fq country cct cmx nopw desc rel
+	up=$(cut -d. -f1 /proc/uptime)
+	read -r l1 l5 l15 _ < /proc/loadavg
+	mt=$(awk '/^MemTotal:/{print $2}' /proc/meminfo); mf=$(awk '/^MemFree:/{print $2}' /proc/meminfo)
+	mb=$(awk '/^Buffers:/{print $2}' /proc/meminfo);  mc=$(awk '/^Cached:/{print $2}' /proc/meminfo)
+	ma=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo); [ -n "$ma" ] || ma=$((mf+mb+mc))
+	temp=-1
+	[ -r /sys/class/thermal/thermal_zone0/temp ] && temp=$(cat /sys/class/thermal/thermal_zone0/temp)
+	rx=$(cat /sys/class/net/br-lan/statistics/rx_bytes 2>/dev/null || echo 0)
+	tx=$(cat /sys/class/net/br-lan/statistics/tx_bytes 2>/dev/null || echo 0)
+	mode=$(uci -q get wrtmax.mode.name); [ -n "$mode" ] || mode=ap
+	lan_ip=$(ip -4 addr show br-lan 2>/dev/null | awk '/inet /{sub(/\/.*/,"",$2); print $2; exit}')
+	wan_ip=$(ip -4 addr show 2>/dev/null | awk '/^[0-9]+: (eth0\.2|wlan[0-9]*|pppoe-wan)/{d=1} d&&/inet /{sub(/\/.*/,"",$2); print $2; exit}')
+	for i in $(ap_ifaces); do
+		n=$(iw dev "$i" station dump 2>/dev/null | grep -c '^Station')
+		fq=$(iw dev "$i" info 2>/dev/null | sed -n 's/.*(\([0-9]*\) MHz).*/\1/p' | head -n1)
+		if [ "${fq:-0}" -ge 4000 ]; then c5=$((c5+n)); else c2=$((c2+n)); fi
+	done
+	country=$(uci -q get wireless.radio0.country); [ -n "$country" ] || country=$(uci -q get wireless.radio1.country)
+	cct=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null || echo 0)
+	cmx=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)
+	nopw=$(awk -F: '$1=="root"{print ($2=="")?1:0}' /etc/shadow 2>/dev/null)
+	desc=$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release)
+	rel=$(cat /etc/wrtmax_release 2>/dev/null | head -n1)
+	json_init
+	json_add_string hostname "$(uci -q get system.@system[0].hostname)"
+	json_add_string model "Phicomm K2 PSG1218 - 8MB/64MB"
+	json_add_string firmware "${desc:-WrtMax}"
+	json_add_string release "$rel"
+	json_add_string support "776 538 297"
+	json_add_int uptime "$up"
+	json_add_string load1 "$l1"; json_add_string load5 "$l5"; json_add_string load15 "$l15"
+	json_add_int mem_total "${mt:-0}"; json_add_int mem_free "${mf:-0}"; json_add_int mem_buffers "${mb:-0}"
+	json_add_int mem_cached "${mc:-0}"; json_add_int mem_avail "${ma:-0}"
+	json_add_int temp_mc "$temp"
+	json_add_string rx_bytes "$rx"; json_add_string tx_bytes "$tx"
+	json_add_string mode "$mode"
+	json_add_string lan_ip "$lan_ip"; json_add_string wan_ip "$wan_ip"
+	json_add_int clients_2g "$c2"; json_add_int clients_5g "$c5"
+	json_add_string country "$country"
+	json_add_int conntrack "$cct"; json_add_int conntrack_max "$cmx"
+	json_add_boolean no_password "${nopw:-0}"
+	json_dump
+}
+
+# ---------------------------------------------------------------- switch
+m_switch() {
+	local SWITCH= CPU= LAN_PORTS= WAN_PORTS= p role link speed iso merged vl1
+	[ -f $SWCONF ] && . $SWCONF
+	iso=$(sed -n 's/.*"isolated":\[\([0-9,]*\)\].*/\1/p' $LG 2>/dev/null)
+	vl1=$(uci -q get network.wrtmax_vlan1.ports)
+	json_init
+	json_add_string switch "$SWITCH"
+	json_add_array ports
+	for p in $LAN_PORTS $WAN_PORTS; do
+		role=lan
+		case " $WAN_PORTS " in *" $p "*) role=wan ;; esac
+		if [ "$role" = wan ]; then
+			case " $vl1 " in *" $p "*) role=lan ;; esac
+		fi
+		link=$(swconfig dev "$SWITCH" port "$p" get link 2>/dev/null)
+		speed=$(echo "$link" | sed -n 's/.*speed:\([^ ]*\).*/\1/p')
+		json_add_object ""
+		json_add_int port "$p"
+		json_add_string role "$role"
+		case "$link" in *link:up*) json_add_boolean link 1 ;; *) json_add_boolean link 0 ;; esac
+		json_add_string speed "$speed"
+		case ",$iso," in *",$p,"*) json_add_boolean isolated 1 ;; *) json_add_boolean isolated 0 ;; esac
+		json_close_object
+	done
+	json_close_array
+	case " $vl1 " in *" $(echo $WAN_PORTS | cut -d' ' -f1) "*) merged=1 ;; *) merged=0 ;; esac
+	[ -n "$WAN_PORTS" ] || merged=0
+	json_add_boolean merged "$merged"
+	json_dump
+}
+
+# ---------------------------------------------------------------- clients
+QTMP=/tmp/wrtmax/qos.map
+collect_qos() { local t d u n; config_get t "$1" target; config_get d "$1" down 0; config_get u "$1" up 0; config_get n "$1" name; echo "$(lc "$t")|$d|$u|$n" >> $QTMP; }
+collect_blk() { local m n; config_get m "$1" mac; config_get n "$1" name; echo "$(lc "$m")|$n" >> $QTMP.blk; }
+
+m_clients() {
+	local tmp=/tmp/wrtmax/clients.$$ i ln mac iface sig rxr txr conn ip host dn up bl nm
+	: > $tmp
+	for i in $(ap_ifaces); do
+		iw dev "$i" station dump 2>/dev/null | awk -v ifc="$i" '
+			/^Station/ { if (m) print m "|" ifc "|" s "|" r "|" t "|" c; m=$2; s=""; r=""; t=""; c="" }
+			/signal:/ && !/avg/ { s=$2 }
+			/rx bitrate:/ { r=$3 }
+			/tx bitrate:/ { t=$3 }
+			/connected time:/ { c=$3 }
+			END { if (m) print m "|" ifc "|" s "|" r "|" t "|" c }'  >> $tmp
+	done
+	# wired / unknown hosts from ARP table
+	awk 'NR>1 && $6=="br-lan" && $4!="00:00:00:00:00:00" {print $4 "|LAN|||| "}' /proc/net/arp | while IFS='|' read -r mac rest; do
+		grep -qi "^$mac|" $tmp || echo "$mac|LAN||||" >> $tmp
+	done
+	: > $QTMP; : > $QTMP.blk
+	config_load wrtmax
+	config_foreach collect_qos qos_client
+	config_foreach collect_blk block
+	json_init
+	json_add_array clients
+	while IFS='|' read -r mac iface sig rxr txr conn; do
+		[ -n "$mac" ] || continue
+		ip=$(awk -v m="$(lc "$mac")" 'tolower($4)==m{print $1; exit}' /proc/net/arp)
+		host=$(awk -v m="$(lc "$mac")" 'tolower($2)==m{print $4; exit}' /tmp/dhcp.leases 2>/dev/null)
+		[ -n "$ip" ] || ip=$(awk -v m="$(lc "$mac")" 'tolower($2)==m{print $3; exit}' /tmp/dhcp.leases 2>/dev/null)
+		[ "$host" = "*" ] && host=
+		dn=0; up=0; nm=
+		ln=$(grep -i "^$(lc "$mac")|" $QTMP | head -n1)
+		[ -z "$ln" ] && [ -n "$ip" ] && ln=$(grep "^$ip|" $QTMP | head -n1)
+		if [ -n "$ln" ]; then dn=$(echo "$ln" | cut -d'|' -f2); up=$(echo "$ln" | cut -d'|' -f3); nm=$(echo "$ln" | cut -d'|' -f4); fi
+		bl=0; grep -qi "^$(lc "$mac")|" $QTMP.blk && bl=1
+		json_add_object ""
+		json_add_string mac "$(lc "$mac")"
+		json_add_string ip "$ip"
+		json_add_string hostname "${host:-$nm}"
+		json_add_string iface "$iface"
+		case "$iface" in LAN) json_add_string band "LAN" ;; *) json_add_string band "wifi" ;; esac
+		json_add_string signal "$sig"
+		json_add_string rx_rate "$rxr"; json_add_string tx_rate "$txr"
+		json_add_string connected "$conn"
+		json_add_int down_kbps "$dn"; json_add_int up_kbps "$up"
+		json_add_boolean blocked "$bl"
+		json_close_object
+	done < $tmp
+	json_close_array
+	# blocked MACs that are not currently connected
+	json_add_array blocked
+	while IFS='|' read -r mac nm; do
+		[ -n "$mac" ] || continue
+		json_add_object ""; json_add_string mac "$mac"; json_add_string name "$nm"; json_close_object
+	done < $QTMP.blk
+	json_close_array
+	json_dump
+	rm -f $tmp
+}
+
+# ---------------------------------------------------------------- qos / block
+m_qos_list() {
+	: > $QTMP
+	config_load wrtmax
+	config_foreach collect_qos qos_client
+	json_init
+	json_add_array rules
+	while IFS='|' read -r t d u n; do
+		[ -n "$t" ] || continue
+		json_add_object ""
+		json_add_string target "$t"; json_add_int down_kbps "$d"; json_add_int up_kbps "$u"; json_add_string name "$n"
+		json_close_object
+	done < $QTMP
+	json_close_array
+	json_dump
+}
+
+m_qos_set() {
+	local t d u n
+	json_get_var t target; json_get_var d down; json_get_var u up; json_get_var n name
+	n=$(echo "$n" | tr -d '\n\r"' | cut -c1-40)
+	/usr/sbin/wrtmax-qos add "$t" "$d" "$u" "$n" >/tmp/wrtmax/rpc.out 2>&1
+	if grep -q '^OK' /tmp/wrtmax/rpc.out; then reply_msg 1 "saved"; else reply_msg 0 "$(cat /tmp/wrtmax/rpc.out)"; fi
+}
+
+m_qos_del() {
+	local t
+	json_get_var t target
+	is_ipv4 "$t" || is_mac "$t" || { reply_msg 0 "invalid target"; return; }
+	/usr/sbin/wrtmax-qos del "$t" >/dev/null 2>&1
+	reply_msg 1 "deleted"
+}
+
+m_block_set() {
+	local m n b id
+	json_get_var m mac; json_get_var n name; json_get_var b blocked
+	is_mac "$m" || { reply_msg 0 "invalid MAC"; return; }
+	m=$(lc "$m"); id="bl_$(echo "$m" | tr -d ':')"
+	n=$(echo "$n" | tr -d '\n\r"' | cut -c1-40)
+	if [ "$b" = 1 ]; then
+		uci set wrtmax.$id=block; uci set wrtmax.$id.mac="$m"; uci set wrtmax.$id.name="$n"
+		for i in $(ap_ifaces); do iw dev "$i" station del "$m" >/dev/null 2>&1; done
+	else
+		uci -q delete wrtmax.$id
+	fi
+	uci commit wrtmax
+	/usr/sbin/wrtmax-shield apply >/dev/null 2>&1
+	reply_msg 1 "ok"
+}
+
+# ---------------------------------------------------------------- loop guard / shield
+m_loopguard_status() {
+	if [ -s $LG ]; then cat $LG; else echo '{"running":0,"loops":0,"isolated":[],"uplink":[],"downlink":[],"events":[]}'; fi
+}
+m_loopguard_reset() {
+	local pid
+	pid=$(pidof wrtmax-loopguard)
+	[ -n "$pid" ] && kill -USR1 $pid
+	sleep 1
+	m_loopguard_status
+}
+m_shield_status() {
+	local tag cnt act=0 tmp=/tmp/wrtmax/shield.st
+	/usr/sbin/wrtmax-shield status > $tmp 2>/dev/null
+	grep -q '^active 1' $tmp && act=1
+	json_init
+	json_add_array counters
+	while read -r tag cnt; do
+		[ "$tag" = active ] && continue
+		[ -n "$tag" ] || continue
+		json_add_object ""; json_add_string name "$tag"; json_add_string packets "$cnt"; json_close_object
+	done < $tmp
+	json_close_array
+	json_add_boolean active "$act"
+	json_dump
+}
+
+# ---------------------------------------------------------------- cpu / reg / tools
+m_cpugov_status() {
+	local k v tmp=/tmp/wrtmax/cpugov.st
+	/usr/sbin/wrtmax-cpugov status > $tmp 2>/dev/null
+	json_init
+	while IFS='=' read -r k v; do
+		[ -n "$k" ] && json_add_string "$k" "$v"
+	done < $tmp
+	json_dump
+}
+m_reg_info() {
+	json_init
+	json_add_string output "$(iw reg get 2>&1 | head -n 12)"
+	json_dump
+}
+m_ping() {
+	local h
+	json_get_var h host
+	echo "$h" | grep -Eq '^[A-Za-z0-9._-]{1,64}$' || { reply_msg 0 "invalid host"; return; }
+	json_init
+	json_add_boolean ok 1
+	json_add_string message "$(ping -c 4 -W 2 "$h" 2>&1 | tail -n 6)"
+	json_dump
+}
+
+# ---------------------------------------------------------------- actions
+m_apply_mode() {
+	local mode k v args
+	json_get_var mode mode
+	set --
+	for k in lan_proto lan_ip lan_mask gateway dns wan_proto wan_ip wan_mask wan_gw pppoe_user pppoe_pass \
+	         uplink_ssid uplink_key uplink_band bridge_type ssid2 key2 ssid5 key5 merge_wan dhcp_start dhcp_limit; do
+		json_get_var v "$k"
+		[ -n "$v" ] && set -- "$@" "$k=$v"
+	done
+	/usr/sbin/wrtmax-mode "$mode" "$@" >/tmp/wrtmax/rpc.out 2>&1
+	if grep -q '^OK' /tmp/wrtmax/rpc.out; then reply_msg 1 "$(sed -n 's/^OK: //p' /tmp/wrtmax/rpc.out)"
+	else reply_msg 0 "$(sed 's/^ERROR: //' /tmp/wrtmax/rpc.out | head -n 3)"; fi
+}
+m_rollback() {
+	/usr/sbin/wrtmax-mode rollback >/tmp/wrtmax/rpc.out 2>&1
+	if grep -q '^OK' /tmp/wrtmax/rpc.out; then reply_msg 1 "restored"; else reply_msg 0 "$(sed 's/^ERROR: //' /tmp/wrtmax/rpc.out)"; fi
+}
+m_ports_set() {
+	local mg
+	json_get_var mg merge
+	case "$mg" in 1) mg=merge ;; *) mg=split ;; esac
+	/usr/sbin/wrtmax-mode ports "$mg" >/tmp/wrtmax/rpc.out 2>&1
+	if grep -q '^OK' /tmp/wrtmax/rpc.out; then reply_msg 1 "ok"; else reply_msg 0 "$(sed 's/^ERROR: //' /tmp/wrtmax/rpc.out)"; fi
+}
+m_svc_apply() {
+	local n
+	json_get_var n name
+	case "$n" in
+		wrtmax-shield) /usr/sbin/wrtmax-shield apply >/dev/null 2>&1 ;;
+		wrtmax-qos) /usr/sbin/wrtmax-qos apply >/dev/null 2>&1 ;;
+		wrtmax-cpugov) /usr/sbin/wrtmax-cpugov apply >/dev/null 2>&1 ;;
+		wrtmax-loopguard|wrtmax-mndp) /etc/init.d/$n restart >/dev/null 2>&1 ;;
+		wrtmax-watchdog) ;;
+		*) reply_msg 0 "unknown service"; return ;;
+	esac
+	reply_msg 1 "applied"
+}
+m_wifi_ctl() {
+	local a
+	json_get_var a action
+	case "$a" in
+		reload) bg wifi reload ;;
+		restart) bg sh -c 'wifi down; sleep 2; wifi up' ;;
+		*) reply_msg 0 "unknown action"; return ;;
+	esac
+	reply_msg 1 "wireless is restarting"
+}
+m_reboot() { bg reboot; reply_msg 1 "rebooting"; }
+m_factory_reset() { bg sh -c 'firstboot -y && reboot'; reply_msg 1 "resetting to WrtMax defaults"; }
+
+# Generic, whitelisted UCI writer used by the Wi-Fi / System views.
+# ops: "set cfg.sec.opt=val" | "add cfg.sec=type" | "del cfg.sec[.opt]" | "addlist cfg.sec.opt=val" | "dellist cfg.sec.opt"
+m_uci_batch() {
+	local rl keys k op verb rest cfgs="" c cfgname
+	json_get_var rl reload
+	json_select ops 2>/dev/null || { reply_msg 0 "no operations"; return; }
+	json_get_keys keys
+	for k in $keys; do
+		json_get_var op "$k"
+		verb=${op%% *}; rest=${op#* }
+		cfgname=${rest%%.*}; cfgname=${cfgname%%=*}
+		case "$cfgname" in wireless|wrtmax|system) ;; *) reply_msg 0 "config '$cfgname' not allowed"; return ;; esac
+		case " $cfgs " in *" $cfgname "*) ;; *) cfgs="$cfgs $cfgname" ;; esac
+		case "$verb" in
+			set|add) uci set "$rest" || { reply_msg 0 "uci set failed: $rest"; return; } ;;
+			del) uci -q delete "$rest" ;;
+			addlist) uci add_list "$rest" ;;
+			dellist) uci -q delete "$rest" ;;
+			*) reply_msg 0 "bad verb"; return ;;
+		esac
+	done
+	for c in $cfgs; do uci commit "$c"; done
+	case "$rl" in
+		wifi) bg wifi reload ;;
+		wrtmax) bg /etc/init.d/wrtmax-boot reload ;;
+	esac
+	reply_msg 1 "saved"
+}
+
+case "$1" in
+list)
+	cat <<'JSON'
+{ "status": {}, "switch": {}, "clients": {},
+  "apply_mode": { "mode": "", "lan_proto": "", "lan_ip": "", "lan_mask": "", "gateway": "", "dns": "",
+    "wan_proto": "", "wan_ip": "", "wan_mask": "", "wan_gw": "", "pppoe_user": "", "pppoe_pass": "",
+    "uplink_ssid": "", "uplink_key": "", "uplink_band": "", "bridge_type": "", "ssid2": "", "key2": "",
+    "ssid5": "", "key5": "", "merge_wan": "", "dhcp_start": "", "dhcp_limit": "" },
+  "rollback": {}, "ports_set": { "merge": "" },
+  "qos_list": {}, "qos_set": { "target": "", "name": "", "down": "", "up": "" }, "qos_del": { "target": "" },
+  "block_set": { "mac": "", "name": "", "blocked": "" },
+  "loopguard_status": {}, "loopguard_reset": {}, "shield_status": {}, "cpugov_status": {},
+  "reg_info": {}, "ping": { "host": "" }, "svc_apply": { "name": "" }, "wifi_ctl": { "action": "" },
+  "uci_batch": { "ops": [], "reload": "" }, "reboot": {}, "factory_reset": {} }
+JSON
+	;;
+call)
+	input=$(cat)
+	[ -n "$input" ] || input='{}'
+	json_load "$input" 2>/dev/null || json_load '{}'
+	case "$2" in
+		status|switch|clients|apply_mode|rollback|ports_set|qos_list|qos_set|qos_del|block_set|\
+		loopguard_status|loopguard_reset|shield_status|cpugov_status|reg_info|ping|svc_apply|wifi_ctl|\
+		uci_batch|reboot|factory_reset) "m_$2" ;;
+		*) echo '{"error":"unknown method"}' ;;
+	esac
+	;;
+esac
