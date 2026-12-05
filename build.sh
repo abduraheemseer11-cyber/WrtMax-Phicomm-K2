@@ -29,14 +29,27 @@ trap 'die "build failed at line $LINENO (stage: $STAGE)"' ERR
 # ------------------------------------------------------------------ helpers
 fix_repo_files() {
 	log "Normalising line endings and executable bits (Windows uploads)"
-	# CRLF -> LF for every text file (png excluded)
-	find "$ROOT" -type f -not -path '*/work/*' -not -path '*/output/*' -not -path '*/.git/*' \
-		-not -name '*.png' -not -name '*.zip' -print0 | xargs -0 sed -i 's/\r$//'
-	chmod +x "$ROOT"/build.sh "$ROOT"/scripts/*.sh "$ROOT"/scripts/*.py 2>/dev/null || true
-	chmod +x "$ROOT"/config/superchannel/*/*.py 2>/dev/null || true
+	# NOTE: run find *relative to ROOT* so the exclude patterns ('./work/*' etc.)
+	# never match the absolute path of the CI runner itself (which contains
+	# "/work/" on GitHub Actions).  xargs -r guarantees that sed is never
+	# invoked with zero arguments.
+	( cd "$ROOT" && find . -type f \
+		-not -path './work/*' -not -path './output/*' -not -path './.git/*' \
+		-not -path './.cache-wrtmax/*' \
+		-not -name '*.png' -not -name '*.zip' -print0 \
+	  | xargs -0 -r sed -i 's/\r$//' )
+	chmod +x "$ROOT"/build.sh 2>/dev/null || true
+	if compgen -G "$ROOT/scripts/*.sh" >/dev/null; then chmod +x "$ROOT"/scripts/*.sh; fi
+	if compgen -G "$ROOT/scripts/*.py" >/dev/null; then chmod +x "$ROOT"/scripts/*.py; fi
+	if compgen -G "$ROOT/config/superchannel/*/*.py" >/dev/null; then
+		chmod +x "$ROOT"/config/superchannel/*/*.py
+	fi
 	local d
-	for d in files/etc/init.d files/etc/uci-defaults files/usr/sbin files/usr/libexec/rpcd files/etc/hotplug.d/net; do
-		[ -d "$ROOT/$d" ] && find "$ROOT/$d" -type f -exec chmod +x {} +
+	for d in files/etc/init.d files/etc/uci-defaults files/usr/sbin \
+	         files/usr/libexec/rpcd files/etc/hotplug.d/net; do
+		if [ -d "$ROOT/$d" ]; then
+			find "$ROOT/$d" -type f -exec chmod +x {} +
+		fi
 	done
 }
 
@@ -93,8 +106,9 @@ prepare() {
 	rm -rf "$SRC/files"
 	cp -a "$ROOT/files" "$SRC/files"
 	# make sure the overlay keeps the right modes
-	chmod 755 "$SRC"/files/etc/init.d/* "$SRC"/files/etc/uci-defaults/* "$SRC"/files/usr/sbin/* \
-	          "$SRC"/files/usr/libexec/rpcd/* "$SRC"/files/etc/hotplug.d/net/*
+	chmod 755 "$SRC"/files/etc/init.d/* "$SRC"/files/etc/uci-defaults/* \
+	          "$SRC"/files/usr/sbin/* "$SRC"/files/usr/libexec/rpcd/* \
+	          "$SRC"/files/etc/hotplug.d/net/*
 }
 
 configure() {
@@ -103,7 +117,8 @@ configure() {
 	cp "$ROOT/packages.config" "$SRC/.config"
 	(cd "$SRC" && make defconfig)
 	log "Verifying required symbols"
-	sh "$ROOT/scripts/verify-config.sh" "$SRC/.config" "$ROOT/required-symbols.txt" || die "required symbols missing (see FAIL lines above)"
+	sh "$ROOT/scripts/verify-config.sh" "$SRC/.config" "$ROOT/required-symbols.txt" \
+		|| die "required symbols missing (see FAIL lines above)"
 	mkdir -p "$OUT"
 	cp "$SRC/.config" "$OUT/wrtmax-k2.config"
 	(cd "$SRC" && ./scripts/diffconfig.sh > "$OUT/wrtmax-k2.diffconfig" 2>/dev/null || true)
@@ -136,19 +151,24 @@ post_checks() {
 	case $rc in
 		0) ;;
 		1) die "country CT is NOT in regulatory.db - Super Channel patch did not take effect" ;;
-		*) if grep -q '^country CT:' "$rdir/db.txt" 2>/dev/null; then warn "could not parse regulatory.db, but db.txt contains CT"; else die "regulatory.db unreadable and CT not in db.txt"; fi ;;
+		*) if grep -q '^country CT:' "$rdir/db.txt" 2>/dev/null; then
+		       warn "could not parse regulatory.db, but db.txt contains CT"
+		   else
+		       die "regulatory.db unreadable and CT not in db.txt"
+		   fi ;;
 	esac
 	local rootfs
 	rootfs=$(find build_dir -maxdepth 2 -type d -name 'root-ramips' | head -n1 || true)
 	[ -n "$rootfs" ] || die "root filesystem directory not found"
-	cmp -s "$regdb" "$rootfs/lib/firmware/regulatory.db" || warn "regulatory.db in rootfs differs from the compiled one"
+	cmp -s "$regdb" "$rootfs/lib/firmware/regulatory.db" \
+		|| warn "regulatory.db in rootfs differs from the compiled one"
 
 	# --- Kernel: informational (cpufreq normally dropped on MT7620)
 	local kc
 	kc=$(find build_dir -maxdepth 4 -type f -path '*linux-ramips_mt7620*' -name .config | head -n1 || true)
 	if [ -n "$kc" ]; then
-		echo "kernel CPU_FREQ: $(grep -E '^(# )?CONFIG_CPU_FREQ[= ]' "$kc" | head -n1)  (informational)"
-		echo "kernel NF_FLOW_TABLE: $(grep -E '^(# )?CONFIG_NF_FLOW_TABLE[= ]' "$kc" | head -n1)"
+		echo "kernel CPU_FREQ:        $(grep -E '^(# )?CONFIG_CPU_FREQ[= ]' "$kc" | head -n1)  (informational)"
+		echo "kernel NF_FLOW_TABLE:   $(grep -E '^(# )?CONFIG_NF_FLOW_TABLE[= ]' "$kc" | head -n1)"
 		echo "kernel NFT_FLOW_OFFLOAD: $(grep -E '^(# )?CONFIG_NFT_FLOW_OFFLOAD[= ]' "$kc" | head -n1)"
 	fi
 
@@ -159,7 +179,8 @@ post_checks() {
 	local bin
 	bin=$(find bin/targets/ramips/mt7620 -name "$PROFILE_BIN" | head -n1 || true)
 	[ -n "$bin" ] || die "$PROFILE_BIN not found in bin/targets"
-	sh "$ROOT/scripts/check-size.sh" "$bin" "$MAX_IMAGE_BYTES" || die "image too large for the 8 MB flash budget"
+	sh "$ROOT/scripts/check-size.sh" "$bin" "$MAX_IMAGE_BYTES" \
+		|| die "image too large for the 8 MB flash budget"
 }
 
 collect() {
