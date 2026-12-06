@@ -1,5 +1,5 @@
 
-# ---- WrtMax additions (appended to target/linux/ramips/mt7620/config-5.15) -----------
+# ---- WrtMax additions (appended to target/linux/ramips/mt7620/config-<kernel version>) -----------
 # cpufreq framework + governors.  NOTE: the MT7620A has a fixed PLL and mainline Linux has
 # no cpufreq driver / Kconfig visibility for it on MIPS, so kconfig normally drops these
 # symbols.  They are harmless; /usr/sbin/wrtmax-cpugov falls back to an emulated profile.

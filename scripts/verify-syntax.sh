@@ -55,12 +55,25 @@ lg=$(wc -c < files/www/luci-static/wrtmax/logo.png); fv=$(wc -c < files/www/luci
 [ "$lg" -lt 18432 ] && ok "logo.png $lg bytes (< 18 KB)" || bad "logo.png $lg bytes"
 [ "$fv" -lt 5120 ] && ok "favicon.png $fv bytes (< 5 KB)" || bad "favicon.png $fv bytes"
 
-echo "== package names"
-if [ -f packages.config ] && [ -f required-symbols.txt ]; then
-	for s in $(grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.+-]+=y$' required-symbols.txt | sed 's/=y//'); do
-		grep -Fxq "$s=y" packages.config && ok "$s in packages.config" || bad "$s required but not in packages.config"
+echo "== package names / profiles / flavors"
+chkreq() { # <required file> <seed file>
+	for s in $(grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_.+-]+=y$' "$1" | sed 's/=y//'); do
+		grep -Fxq "$s=y" "$2" && ok "$s in $2" || bad "$s required but not in $2"
 	done
-fi
+}
+chkreq required-symbols.txt packages.config
+chkreq profiles/full.required profiles/full.config
+grep -q '@K2_DEVICE@' packages.config && grep -q '@K2_DEVICE@' required-symbols.txt && ok "device symbol is templated" || bad "device symbol template missing"
+grep -q 'phicomm_psg1218a' packages.config required-symbols.txt && bad "stale device name phicomm_psg1218a (renamed upstream)" || ok "no stale device name"
+for f in flavors/*.env; do
+	if (. "./$f"; [ -n "$SRC_REPO" ] && [ -n "$SRC_REF" ] && [ -n "$IMG_PREFIX" ]); then ok "$f"; else bad "$f incomplete"; fi
+done
+python3 - <<'PYX' && ok "deny-packages.txt regexes compile" || bad "deny-packages.txt has an invalid regex"
+import re,sys
+for l in open('flavors/deny-packages.txt'):
+    l=l.strip()
+    if l and not l.startswith('#'): re.compile(l)
+PYX
 echo
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
 exit $fail

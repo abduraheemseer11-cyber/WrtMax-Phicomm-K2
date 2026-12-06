@@ -19,9 +19,12 @@ done
 chk "logo.png < 18 KB"                 "[ \$(wc -c < $R/www/luci-static/wrtmax/logo.png) -lt 18432 ]"
 chk "favicon.png < 5 KB"               "[ \$(wc -c < $R/www/luci-static/wrtmax/favicon.png) -lt 5120 ]"
 chk "LuCI theme injects wrtmax.js"     "grep -rlq wrtmax.js $R/usr/share/ucode/luci/template/themes/bootstrap 2>/dev/null || grep -rlq wrtmax.js $R/usr/lib/lua/luci/view/themes/bootstrap 2>/dev/null"
+chk "no ImmortalWrt default-settings"   "[ ! -e $R/etc/uci-defaults/99-default-settings ]"
 chk "firewall blocks 22/443"           "grep -q \"dest_port '22 443'\" $R/etc/config/firewall"
 chk "flow offloading default"          "grep -q \"flow_offloading '1'\" $R/etc/config/firewall"
 chk "sysctl tuning"                    "grep -q min_free_kbytes=4096 $R/etc/sysctl.d/99-wrtmax.conf"
+chk "no unreplaced build tokens"       "! grep -rl '@BASE_DESC@\|@K2_DEVICE@' $R/etc 2>/dev/null | grep -q ."
 chk "regulatory.db present"            "[ -f $R/lib/firmware/regulatory.db ]"
+ls $R/lib/modules/*/*bridge* >/dev/null 2>&1 && echo "ok    nft bridge module present" || echo "WARN  no nf_tables bridge module found - Network Shield needs kmod-nft-bridge"
 [ $fail = 0 ] && echo "verify-rootfs: OK" || echo "verify-rootfs: FAILED"
 exit $fail

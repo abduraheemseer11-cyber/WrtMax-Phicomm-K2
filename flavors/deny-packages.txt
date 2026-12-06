@@ -1,0 +1,50 @@
+# Packages that ImmortalWrt/OpenWrt select by default but WrtMax does not want.
+# One regular expression per line, matched against the full package name.
+# After `make defconfig`, scripts/prune-config.py switches off every selected package that
+# matches a line here AND is not listed in the seed (packages.config / profile).
+# A denied package that is a real dependency of something we keep is re-selected by Kconfig
+# automatically - nothing breaks, and the prune report shows which ones stayed.
+luci-app-.*
+luci-i18n-.*
+luci-theme-(?!bootstrap$).*
+luci-compat
+luci-lua-runtime
+luci-light
+luci
+luci-proto-ipv6
+luci-proto-wireguard
+default-settings.*
+autocore.*
+bridger
+block-mount
+automount
+openwrt-keyring
+opkg
+apk-.*
+dropbear
+dnsmasq-full
+odhcpd.*
+odhcp6c
+ip6tables.*
+kmod-ip6tables.*
+libustream-.*
+ca-bundle
+ca-certificates
+px5g-.*
+procd-ujail
+procd-seccomp
+kmod-usb.*
+kmod-fs-.*
+kmod-nls-.*
+e2fsprogs
+mkf2fs
+partx-utils
+blkid
+fdisk
+coreutils.*
+curl
+ethtool
+etherwake
+miniupnpd.*
+nlbwmon
+ddns-.*

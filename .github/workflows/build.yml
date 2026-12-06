@@ -7,10 +7,25 @@ on:
     paths-ignore: [ '**/*.md' ]
   workflow_dispatch:
     inputs:
-      openwrt_tag:
-        description: 'OpenWrt tag to build'
+      flavor:
+        description: 'Which firmware base to build'
+        type: choice
+        default: 'both'
+        options: [ both, openwrt, immortalwrt ]
+      k2_variant:
+        description: 'K2 hardware/firmware variant (v22.5 = official firmware 22.5 or newer, v22.4 = 22.4 or older, psg1218b = gigabit Rev. B)'
+        type: choice
+        default: 'v22.5'
+        options: [ v22.5, v22.4, psg1218b ]
+      profile:
+        description: 'lean = smallest image (default), full = extra LuCI status pages, cake, ebtables, watchcat'
+        type: choice
+        default: 'lean'
+        options: [ lean, full ]
+      src_ref:
+        description: 'Optional tag/branch override (only used when a single flavor is selected)'
         required: false
-        default: 'v23.05.5'
+        default: ''
 
 permissions:
   contents: write
@@ -20,15 +35,39 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OPENWRT_TAG: ${{ github.event.inputs.openwrt_tag || 'v23.05.5' }}
-  CACHE_DIR: ${{ github.workspace }}/.cache-wrtmax
+  K2_VARIANT: ${{ github.event.inputs.k2_variant || 'v22.5' }}
+  WRTMAX_PROFILE: ${{ github.event.inputs.profile || 'lean' }}
   TZ: UTC
 
 jobs:
+  plan:
+    name: Select firmware bases
+    runs-on: ubuntu-22.04
+    outputs:
+      flavors: ${{ steps.p.outputs.flavors }}
+    steps:
+      - id: p
+        run: |
+          f="${{ github.event.inputs.flavor || 'both' }}"
+          case "$f" in
+            openwrt)     echo 'flavors=["openwrt"]' >> "$GITHUB_OUTPUT" ;;
+            immortalwrt) echo 'flavors=["immortalwrt"]' >> "$GITHUB_OUTPUT" ;;
+            *)           echo 'flavors=["openwrt","immortalwrt"]' >> "$GITHUB_OUTPUT" ;;
+          esac
+
   build:
-    name: Compile sysupgrade image (ramips/mt7620 - phicomm_psg1218a)
+    name: ${{ matrix.flavor }} - sysupgrade image (ramips/mt7620, Phicomm K2)
+    needs: plan
     runs-on: ubuntu-22.04
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: ${{ fromJSON(needs.plan.outputs.flavors) }}
+    env:
+      FLAVOR: ${{ matrix.flavor }}
+      SRC_REF: ${{ github.event.inputs.flavor != 'both' && github.event.inputs.src_ref || '' }}
+      CACHE_DIR: ${{ github.workspace }}/.cache-wrtmax
 
     steps:
       - name: Checkout
@@ -38,12 +77,12 @@ jobs:
       - name: Restore executable permissions and LF line endings
         run: |
           find . -type f -not -path './.git/*' -not -name '*.png' -not -name '*.zip' -exec sed -i 's/\r$//' {} +
-          chmod +x build.sh scripts/*.sh scripts/*.py config/superchannel/*/*.py
+          chmod +x build.sh scripts/*.sh scripts/*.py scripts/i18n/*.py config/superchannel/*/*.py
           for d in files/etc/init.d files/etc/uci-defaults files/usr/sbin files/usr/libexec/rpcd files/etc/hotplug.d/net; do
             find "$d" -type f -exec chmod +x {} +
           done
 
-      - name: Static verification (shell, JS, JSON, YAML, C, patches, assets)
+      - name: Static verification (shell, JS, JSON, YAML, C, patches, assets, Arabic)
         run: bash scripts/verify-syntax.sh
 
       - name: Free disk space
@@ -65,40 +104,39 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.CACHE_DIR }}
-          key: wrtmax-k2-${{ env.OPENWRT_TAG }}-${{ hashFiles('packages.config') }}
+          key: wrtmax-k2-${{ matrix.flavor }}-${{ hashFiles('packages.config', 'profiles/*.config', 'flavors/*.env') }}
           restore-keys: |
-            wrtmax-k2-${{ env.OPENWRT_TAG }}-
-            wrtmax-k2-
+            wrtmax-k2-${{ matrix.flavor }}-
 
       - name: Prepare tree (feeds, patches, overlay, theme, kernel fragment)
         run: ./build.sh prepare
 
-      - name: Configure (defconfig + required-symbol verification)
+      - name: Configure (defconfig, prune defaults, verify required symbols)
         run: ./build.sh config
 
-      - name: Compile, verify (regdb CT, rootfs policy, size < 7.6 MiB) and collect
+      - name: Compile, verify (regdb CT, rootfs policy, size) and collect
         run: ./build.sh compile
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
-          name: WrtMax-Phicomm-K2-firmware
+          name: WrtMax-Phicomm-K2-${{ matrix.flavor }}
           path: |
-            output/WrtMax-K2-sysupgrade.bin
-            output/WrtMax-K2-sysupgrade.bin.sha256
-            output/*.manifest
-            output/wrtmax-k2.config
-            output/wrtmax-k2.diffconfig
+            output/${{ matrix.flavor }}/WrtMax-K2-*-sysupgrade.bin
+            output/${{ matrix.flavor }}/WrtMax-K2-*-sysupgrade.bin.sha256
+            output/${{ matrix.flavor }}/*.manifest
+            output/${{ matrix.flavor }}/wrtmax-k2.config
+            output/${{ matrix.flavor }}/selected-packages.txt
           if-no-files-found: error
 
-      - name: Upload build config on failure
+      - name: Upload diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: WrtMax-Phicomm-K2-failure-config
+          name: WrtMax-Phicomm-K2-${{ matrix.flavor }}-failure
           path: |
-            output/wrtmax-k2.config
-            work/openwrt/.config
+            output/${{ matrix.flavor }}/
+            work/${{ matrix.flavor }}/openwrt/.config
           if-no-files-found: ignore
 
       - name: Publish release (tags only)
@@ -106,5 +144,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            output/WrtMax-K2-sysupgrade.bin
-            output/WrtMax-K2-sysupgrade.bin.sha256
+            output/${{ matrix.flavor }}/WrtMax-K2-*-sysupgrade.bin
+            output/${{ matrix.flavor }}/WrtMax-K2-*-sysupgrade.bin.sha256

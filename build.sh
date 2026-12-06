@@ -1,24 +1,23 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  WrtMax Firmware Solutions - Phicomm K2 (PSG1218)  OpenWrt v23.05.5 build driver
+#  WrtMax Firmware Solutions - Phicomm K2 build driver (OpenWrt or ImmortalWrt)
 #  Technical support: 776 538 297
 #
 #  ./build.sh [all|prepare|config|compile|check]
-#     prepare : clone OpenWrt, feeds, patches, overlay, theme, kernel fragment
-#     config  : seed .config from packages.config + defconfig + verify symbols
-#     compile : download + build + post-build verification + collect output
+#
+#  Environment (all optional):
+#    FLAVOR          openwrt (default) | immortalwrt          -> flavors/<name>.env
+#    K2_VARIANT      v22.5 (default) | v22.4 | psg1218b        -> device profile
+#                    v22.5 / v22.4 = official K2 firmware version that is on the router
+#                    ("v22.5 or newer" has the permanent_config partition); psg1218b = gigabit Rev. B
+#    WRTMAX_PROFILE  lean (default, smallest) | full
+#    SRC_REF         tag or branch of the source tree (overrides the flavor default)
+#    MAX_IMAGE_BYTES size gate, default 7340032 (7 MiB = "7.00 MB" in Windows)
+#    CACHE_DIR       directory for persistent dl/ and ccache
 # =============================================================================
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OPENWRT_TAG="${OPENWRT_TAG:-v23.05.5}"
-OPENWRT_REPO="${OPENWRT_REPO:-https://github.com/openwrt/openwrt.git}"
-WORKDIR="${WORKDIR:-$ROOT/work}"
-SRC="$WORKDIR/openwrt"
-OUT="${OUT_DIR:-$ROOT/output}"
-JOBS="${JOBS:-$(nproc 2>/dev/null || echo 2)}"
-MAX_IMAGE_BYTES="${MAX_IMAGE_BYTES:-7969177}"     # 7.6 MiB
-PROFILE_BIN="openwrt-ramips-mt7620-phicomm_psg1218a-squashfs-sysupgrade.bin"
 STAGE="${1:-all}"
 
 log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -26,33 +25,82 @@ warn() { printf '\033[1;33mWARN: %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 trap 'die "build failed at line $LINENO (stage: $STAGE)"' ERR
 
+# ------------------------------------------------------------------ settings
+FLAVOR="${FLAVOR:-openwrt}"
+[ -f "$ROOT/flavors/$FLAVOR.env" ] || die "unknown FLAVOR '$FLAVOR' (see flavors/*.env)"
+USER_REF="${SRC_REF:-${OPENWRT_TAG:-}}"
+# shellcheck disable=SC1090
+. "$ROOT/flavors/$FLAVOR.env"
+[ -n "$USER_REF" ] && SRC_REF="$USER_REF"
+
+K2_VARIANT="${K2_VARIANT:-v22.5}"
+case "$K2_VARIANT" in
+	v22.5)    K2_DEVICE="phicomm_k2-v22.5" ;;
+	v22.4)    K2_DEVICE="phicomm_k2-v22.4" ;;
+	psg1218b) K2_DEVICE="phicomm_psg1218b" ;;
+	*) die "K2_VARIANT must be v22.5, v22.4 or psg1218b" ;;
+esac
+WRTMAX_PROFILE="${WRTMAX_PROFILE:-lean}"
+[ -f "$ROOT/profiles/$WRTMAX_PROFILE.config" ] || die "unknown WRTMAX_PROFILE '$WRTMAX_PROFILE'"
+
+WORKDIR="${WORKDIR:-$ROOT/work/$FLAVOR}"
+SRC="$WORKDIR/openwrt"
+OUT="${OUT_DIR:-$ROOT/output/$FLAVOR}"
+JOBS="${JOBS:-$(nproc 2>/dev/null || echo 2)}"
+MAX_IMAGE_BYTES="${MAX_IMAGE_BYTES:-7340032}"
+
+echo "flavor=$FLAVOR ($SRC_REF) device=$K2_DEVICE profile=$WRTMAX_PROFILE limit=$MAX_IMAGE_BYTES bytes"
+
 # ------------------------------------------------------------------ helpers
 fix_repo_files() {
 	log "Normalising line endings and executable bits (Windows uploads)"
-	# NOTE: run find *relative to ROOT* so the exclude patterns ('./work/*' etc.)
-	# never match the absolute path of the CI runner itself (which contains
-	# "/work/" on GitHub Actions).  xargs -r guarantees that sed is never
-	# invoked with zero arguments.
-	( cd "$ROOT" && find . -type f \
-		-not -path './work/*' -not -path './output/*' -not -path './.git/*' \
-		-not -path './.cache-wrtmax/*' \
-		-not -name '*.png' -not -name '*.zip' -print0 \
-	  | xargs -0 -r sed -i 's/\r$//' )
-	chmod +x "$ROOT"/build.sh 2>/dev/null || true
-	if compgen -G "$ROOT/scripts/*.sh" >/dev/null; then chmod +x "$ROOT"/scripts/*.sh; fi
-	if compgen -G "$ROOT/scripts/*.py" >/dev/null; then chmod +x "$ROOT"/scripts/*.py; fi
-	if compgen -G "$ROOT/config/superchannel/*/*.py" >/dev/null; then
-		chmod +x "$ROOT"/config/superchannel/*/*.py
-	fi
+	find "$ROOT" -type f -not -path '*/work/*' -not -path '*/output/*' -not -path '*/.git/*' \
+		-not -name '*.png' -not -name '*.zip' -print0 | xargs -0 sed -i 's/\r$//'
+	chmod +x "$ROOT"/build.sh "$ROOT"/scripts/*.sh "$ROOT"/scripts/*.py "$ROOT"/scripts/i18n/*.py 2>/dev/null || true
+	chmod +x "$ROOT"/config/superchannel/*/*.py 2>/dev/null || true
 	local d
-	for d in files/etc/init.d files/etc/uci-defaults files/usr/sbin \
-	         files/usr/libexec/rpcd files/etc/hotplug.d/net; do
-		if [ -d "$ROOT/$d" ]; then
-			find "$ROOT/$d" -type f -exec chmod +x {} +
-		fi
+	for d in files/etc/init.d files/etc/uci-defaults files/usr/sbin files/usr/libexec/rpcd files/etc/hotplug.d/net; do
+		[ -d "$ROOT/$d" ] && find "$ROOT/$d" -type f -exec chmod +x {} +
 	done
 }
 
+clone_source() {
+	if [ -d "$SRC/.git" ]; then echo "source tree already present - reusing"; return; fi
+	mkdir -p "$WORKDIR"
+	local ref="$SRC_REF"
+	if git ls-remote --exit-code --tags "$SRC_REPO" "refs/tags/$ref" >/dev/null 2>&1; then
+		echo "using tag $ref"
+	elif git ls-remote --exit-code --heads "$SRC_REPO" "refs/heads/$ref" >/dev/null 2>&1; then
+		echo "using branch $ref"
+	elif [ -n "${SRC_FALLBACK_BRANCH:-}" ] && git ls-remote --exit-code --heads "$SRC_REPO" "refs/heads/$SRC_FALLBACK_BRANCH" >/dev/null 2>&1; then
+		warn "$ref not found in $SRC_REPO - falling back to branch $SRC_FALLBACK_BRANCH"
+		ref="$SRC_FALLBACK_BRANCH"
+	else
+		echo "latest tags available:"; git ls-remote --tags --refs "$SRC_REPO" | sed 's|.*refs/tags/||' | sort -V | tail -n 8
+		die "reference '$SRC_REF' not found in $SRC_REPO (set SRC_REF to a tag or branch)"
+	fi
+	git -c advice.detachedHead=false clone --depth 1 --branch "$ref" "$SRC_REPO" "$SRC"
+	(cd "$SRC" && git log -1 --format='source commit: %h %cd %s')
+}
+
+kernel_config_file() {
+	local dir="$SRC/target/linux/ramips/mt7620" ver f
+	ver=$(sed -n 's/^KERNEL_PATCHVER[[:space:]]*:\{0,1\}=[[:space:]]*//p' "$SRC/target/linux/ramips/Makefile" | head -n1 | tr -d '[:space:]')
+	f="$dir/config-$ver"
+	[ -n "$ver" ] && [ -f "$f" ] || f=$(ls "$dir"/config-* 2>/dev/null | sort -V | tail -n1)
+	[ -f "$f" ] || die "kernel config for ramips/mt7620 not found in $dir"
+	echo "$f"
+}
+
+make_seed() { # writes $WORKDIR/seed.config and $WORKDIR/required.txt
+	sed "s|@K2_DEVICE@|$K2_DEVICE|g" "$ROOT/packages.config" > "$WORKDIR/seed.core"
+	cat "$WORKDIR/seed.core" "$ROOT/profiles/$WRTMAX_PROFILE.config" > "$WORKDIR/seed.config"
+	{ sed "s|@K2_DEVICE@|$K2_DEVICE|g" "$ROOT/required-symbols.txt"
+	  [ -f "$ROOT/profiles/$WRTMAX_PROFILE.required" ] && cat "$ROOT/profiles/$WRTMAX_PROFILE.required"
+	} > "$WORKDIR/required.txt"
+}
+
+# ------------------------------------------------------------------ stages
 prepare() {
 	fix_repo_files
 
@@ -64,13 +112,8 @@ prepare() {
 	[ "$lg" -lt 18432 ] || die "logo.png is larger than 18 KB"
 	[ "$fv" -lt 5120 ]  || die "favicon.png is larger than 5 KB"
 
-	log "Fetching OpenWrt $OPENWRT_TAG"
-	mkdir -p "$WORKDIR"
-	if [ ! -d "$SRC/.git" ]; then
-		git clone --depth 1 --branch "$OPENWRT_TAG" "$OPENWRT_REPO" "$SRC"
-	else
-		echo "source tree already present - reusing"
-	fi
+	log "Fetching $FLAVOR_NAME ($SRC_REF)"
+	clone_source
 
 	if [ -n "${CACHE_DIR:-}" ]; then
 		log "Linking persistent caches ($CACHE_DIR)"
@@ -96,32 +139,41 @@ prepare() {
 	python3 "$ROOT/scripts/patch-luci-theme.py" "$SRC"
 
 	log "Kernel config fragment"
-	local kcfg="$SRC/target/linux/ramips/mt7620/config-5.15"
-	[ -f "$kcfg" ] || die "$kcfg not found - is this really OpenWrt 23.05 (kernel 5.15)?"
+	local kcfg
+	kcfg=$(kernel_config_file)
+	echo "using $(basename "$kcfg")"
 	if ! grep -q 'WrtMax additions' "$kcfg"; then
-		cat "$ROOT/kernel/config-5.15.append" >> "$kcfg"
+		cat "$ROOT/kernel/config.append" >> "$kcfg"
 	fi
 
 	log "Root filesystem overlay"
 	rm -rf "$SRC/files"
 	cp -a "$ROOT/files" "$SRC/files"
-	# make sure the overlay keeps the right modes
-	chmod 755 "$SRC"/files/etc/init.d/* "$SRC"/files/etc/uci-defaults/* \
-	          "$SRC"/files/usr/sbin/* "$SRC"/files/usr/libexec/rpcd/* \
-	          "$SRC"/files/etc/hotplug.d/net/*
+	local base
+	base="$FLAVOR_NAME $(echo "$SRC_REF" | sed 's/^v//')"
+	sed -i "s|@BASE_DESC@|$base|g" "$SRC/files/etc/openwrt_release"
+	chmod 755 "$SRC"/files/etc/init.d/* "$SRC"/files/etc/uci-defaults/* "$SRC"/files/usr/sbin/* \
+	          "$SRC"/files/usr/libexec/rpcd/* "$SRC"/files/etc/hotplug.d/net/*
 }
 
 configure() {
 	[ -d "$SRC" ] || die "run './build.sh prepare' first"
-	log "Seeding .config and running defconfig"
-	cp "$ROOT/packages.config" "$SRC/.config"
+	log "Seeding .config ($K2_DEVICE, profile $WRTMAX_PROFILE) and running defconfig"
+	make_seed
+	cp "$WORKDIR/seed.config" "$SRC/.config"
 	(cd "$SRC" && make defconfig)
+
+	log "Pruning default packages of $FLAVOR_NAME that WrtMax does not use"
+	python3 "$ROOT/scripts/prune-config.py" "$SRC" "$ROOT/flavors/deny-packages.txt" \
+		"$WORKDIR/seed.core" "$ROOT/profiles/$WRTMAX_PROFILE.config"
+
 	log "Verifying required symbols"
-	sh "$ROOT/scripts/verify-config.sh" "$SRC/.config" "$ROOT/required-symbols.txt" \
-		|| die "required symbols missing (see FAIL lines above)"
+	sh "$ROOT/scripts/verify-config.sh" "$SRC/.config" "$WORKDIR/required.txt" || die "required symbols missing (see FAIL lines above)"
+
 	mkdir -p "$OUT"
 	cp "$SRC/.config" "$OUT/wrtmax-k2.config"
-	(cd "$SRC" && ./scripts/diffconfig.sh > "$OUT/wrtmax-k2.diffconfig" 2>/dev/null || true)
+	grep -E '^CONFIG_PACKAGE_[^=]+=y$' "$SRC/.config" | sed 's/^CONFIG_PACKAGE_//;s/=y$//' | sort > "$OUT/selected-packages.txt"
+	echo "$(wc -l < "$OUT/selected-packages.txt") packages selected (list: selected-packages.txt)"
 }
 
 compile() {
@@ -142,8 +194,7 @@ post_checks() {
 	cd "$SRC"
 	log "Post-build verification"
 
-	# --- Super Channel: CT must be compiled into regulatory.db
-	local regdb rdir rc
+	local regdb rdir rc rootfs
 	regdb=$(find build_dir -type f -name regulatory.db -path '*wireless-regdb*' | head -n1 || true)
 	[ -n "$regdb" ] || die "regulatory.db not produced by the wireless-regdb package"
 	rdir=$(dirname "$regdb")
@@ -151,51 +202,43 @@ post_checks() {
 	case $rc in
 		0) ;;
 		1) die "country CT is NOT in regulatory.db - Super Channel patch did not take effect" ;;
-		*) if grep -q '^country CT:' "$rdir/db.txt" 2>/dev/null; then
-		       warn "could not parse regulatory.db, but db.txt contains CT"
-		   else
-		       die "regulatory.db unreadable and CT not in db.txt"
-		   fi ;;
+		*) if grep -q '^country CT:' "$rdir/db.txt" 2>/dev/null; then warn "could not parse regulatory.db, but db.txt contains CT"; else die "regulatory.db unreadable and CT not in db.txt"; fi ;;
 	esac
-	local rootfs
 	rootfs=$(find build_dir -maxdepth 2 -type d -name 'root-ramips' | head -n1 || true)
 	[ -n "$rootfs" ] || die "root filesystem directory not found"
-	cmp -s "$regdb" "$rootfs/lib/firmware/regulatory.db" \
-		|| warn "regulatory.db in rootfs differs from the compiled one"
+	cmp -s "$regdb" "$rootfs/lib/firmware/regulatory.db" || warn "regulatory.db in rootfs differs from the compiled one"
 
-	# --- Kernel: informational (cpufreq normally dropped on MT7620)
 	local kc
 	kc=$(find build_dir -maxdepth 4 -type f -path '*linux-ramips_mt7620*' -name .config | head -n1 || true)
 	if [ -n "$kc" ]; then
-		echo "kernel CPU_FREQ:        $(grep -E '^(# )?CONFIG_CPU_FREQ[= ]' "$kc" | head -n1)  (informational)"
-		echo "kernel NF_FLOW_TABLE:   $(grep -E '^(# )?CONFIG_NF_FLOW_TABLE[= ]' "$kc" | head -n1)"
-		echo "kernel NFT_FLOW_OFFLOAD: $(grep -E '^(# )?CONFIG_NFT_FLOW_OFFLOAD[= ]' "$kc" | head -n1)"
+		echo "kernel CPU_FREQ: $(grep -E '^(# )?CONFIG_CPU_FREQ[= ]' "$kc" | head -n1)  (informational)"
+		echo "kernel NF_FLOW_TABLE: $(grep -E '^(# )?CONFIG_NF_FLOW_TABLE[= ]' "$kc" | head -n1)"
 	fi
 
-	# --- Policy checks on the final rootfs
 	sh "$ROOT/scripts/verify-rootfs.sh" "$rootfs" || die "rootfs policy check failed"
 
-	# --- Flash budget
 	local bin
-	bin=$(find bin/targets/ramips/mt7620 -name "$PROFILE_BIN" | head -n1 || true)
-	[ -n "$bin" ] || die "$PROFILE_BIN not found in bin/targets"
-	sh "$ROOT/scripts/check-size.sh" "$bin" "$MAX_IMAGE_BYTES" \
-		|| die "image too large for the 8 MB flash budget"
+	bin=$(find bin/targets/ramips/mt7620 -name "*-ramips-mt7620-${K2_DEVICE}-squashfs-sysupgrade.bin" | head -n1 || true)
+	[ -n "$bin" ] || { ls bin/targets/ramips/mt7620 || true; die "sysupgrade image for $K2_DEVICE not found in bin/targets"; }
+	sh "$ROOT/scripts/size-report.sh" "$SRC" || true
+	if ! sh "$ROOT/scripts/check-size.sh" "$bin" "$MAX_IMAGE_BYTES"; then
+		mkdir -p "$OUT"; cp "$bin" "$OUT/OVERSIZE-$(basename "$bin")"
+		die "image does not fit the size budget (see report above)"
+	fi
 }
 
 collect() {
 	cd "$SRC"
 	log "Collecting output"
 	mkdir -p "$OUT"
-	local bin ver
-	bin=$(find bin/targets/ramips/mt7620 -name "$PROFILE_BIN" | head -n1)
-	ver=$(tr -d '\r\n' < "$ROOT/files/etc/wrtmax_release" | sed 's/[^A-Za-z0-9._-]/_/g')
-	cp "$bin" "$OUT/WrtMax-K2-sysupgrade.bin"
-	(cd "$OUT" && sha256sum WrtMax-K2-sysupgrade.bin > WrtMax-K2-sysupgrade.bin.sha256)
+	local bin name
+	bin=$(find bin/targets/ramips/mt7620 -name "*-ramips-mt7620-${K2_DEVICE}-squashfs-sysupgrade.bin" | head -n1)
+	name="WrtMax-K2-${FLAVOR}-${K2_VARIANT}-sysupgrade.bin"
+	cp "$bin" "$OUT/$name"
+	(cd "$OUT" && sha256sum "$name" > "$name.sha256")
 	find bin/targets/ramips/mt7620 -name '*.manifest' -exec cp {} "$OUT/" \; 2>/dev/null || true
-	echo "release: $ver"
 	ls -la "$OUT"
-	log "DONE - flash $OUT/WrtMax-K2-sysupgrade.bin (Breed web UI or LuCI > Backup/Flash)"
+	log "DONE - flash $OUT/$name (Breed web UI or LuCI > Backup/Flash)"
 }
 
 case "$STAGE" in
