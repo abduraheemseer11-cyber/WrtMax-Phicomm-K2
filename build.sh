@@ -54,8 +54,14 @@ echo "flavor=$FLAVOR ($SRC_REF) device=$K2_DEVICE profile=$WRTMAX_PROFILE limit=
 # ------------------------------------------------------------------ helpers
 fix_repo_files() {
 	log "Normalising line endings and executable bits (Windows uploads)"
-	find "$ROOT" -type f -not -path '*/work/*' -not -path '*/output/*' -not -path '*/.git/*' \
-		-not -name '*.png' -not -name '*.zip' -print0 | xargs -0 sed -i 's/\r$//'
+	# NOTE: -prune with absolute paths avoids matching /home/runner/work/... on CI,
+	# and 'xargs -r' prevents sed from failing on an empty file list.
+	find "$ROOT" \
+		\( -path "$ROOT/work"   -o \
+		   -path "$ROOT/output" -o \
+		   -path "$ROOT/.git"   \) -prune -o \
+		-type f ! -name '*.png' ! -name '*.zip' -print0 \
+		| xargs -0 -r sed -i 's/\r$//'
 	chmod +x "$ROOT"/build.sh "$ROOT"/scripts/*.sh "$ROOT"/scripts/*.py "$ROOT"/scripts/i18n/*.py 2>/dev/null || true
 	chmod +x "$ROOT"/config/superchannel/*/*.py 2>/dev/null || true
 	local d
