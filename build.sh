@@ -54,7 +54,7 @@ echo "flavor=$FLAVOR ($SRC_REF) device=$K2_DEVICE profile=$WRTMAX_PROFILE limit=
 # ------------------------------------------------------------------ helpers
 fix_repo_files() {
 	log "Normalising line endings and executable bits (Windows uploads)"
-	# NOTE: -prune with absolute paths avoids matching /home/runner/work/... on CI,
+	# -prune with absolute paths avoids matching /home/runner/work/... on CI,
 	# and 'xargs -r' prevents sed from failing on an empty file list.
 	find "$ROOT" \
 		\( -path "$ROOT/work"   -o \
@@ -172,6 +172,54 @@ configure() {
 	log "Pruning default packages of $FLAVOR_NAME that WrtMax does not use"
 	python3 "$ROOT/scripts/prune-config.py" "$SRC" "$ROOT/flavors/deny-packages.txt" \
 		"$WORKDIR/seed.core" "$ROOT/profiles/$WRTMAX_PROFILE.config"
+
+	# --- NEW: force required packages back to =y, then re-resolve -------------
+	# OpenWrt / ImmortalWrt v24.10 exposes several providers for the virtual
+	# 'wpad' package.  If a default provider other than wpad-mbedtls is
+	# selected anywhere (target default, full profile, feed dependency),
+	# Kconfig demotes our explicit 'wpad-mbedtls=y' to '=m' - it is built but
+	# not included in the image.  This step disables every alternative
+	# provider and pins every required symbol back to =y, then re-resolves.
+	log "Forcing required symbols back to =y (guards against v24.10 provider demotion)"
+	python3 - "$SRC/.config" "$WORKDIR/required.txt" <<'PYEOF'
+import sys, re
+cfg_path, req_path = sys.argv[1], sys.argv[2]
+
+required = set()
+for line in open(req_path):
+    line = line.strip()
+    if line.startswith('CONFIG_') and line.endswith('=y'):
+        required.add(line[:-2])
+
+# Alternative providers of the 'wpad' virtual package must stay disabled.
+conflicting = {
+    'CONFIG_PACKAGE_wpad-basic-mbedtls',
+    'CONFIG_PACKAGE_wpad-basic-wolfssl',
+    'CONFIG_PACKAGE_wpad-wolfssl',
+    'CONFIG_PACKAGE_wpad-openssl',
+    'CONFIG_PACKAGE_wpad-mini',
+}
+
+lines = open(cfg_path).read().splitlines()
+out, seen = [], set()
+for l in lines:
+    m_notset = re.match(r'^# (CONFIG_[A-Za-z0-9_]+) is not set$', l)
+    if m_notset and m_notset.group(1) in conflicting:
+        out.append(l); continue
+    m_set = re.match(r'^(CONFIG_[A-Za-z0-9_]+)=', l)
+    if m_set and m_set.group(1) in conflicting:
+        out.append('# ' + m_set.group(1) + ' is not set')
+        continue
+    if m_set and m_set.group(1) in required:
+        if m_set.group(1) not in seen:
+            out.append(m_set.group(1) + '=y'); seen.add(m_set.group(1))
+    else:
+        out.append(l)
+for sym in required - seen:
+    out.append(sym + '=y')
+open(cfg_path, 'w').write('\n'.join(out) + '\n')
+PYEOF
+	(cd "$SRC" && make defconfig)
 
 	log "Verifying required symbols"
 	sh "$ROOT/scripts/verify-config.sh" "$SRC/.config" "$WORKDIR/required.txt" || die "required symbols missing (see FAIL lines above)"
