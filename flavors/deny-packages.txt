@@ -48,3 +48,10 @@ etherwake
 miniupnpd.*
 nlbwmon
 ddns-.*
+# v24.10 alternative providers of the virtual 'wpad' package.
+# The seed enables wpad-mbedtls explicitly; every other variant is pruned.
+wpad-basic-mbedtls
+wpad-basic-wolfssl
+wpad-wolfssl
+wpad-openssl
+wpad-mini
