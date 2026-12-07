@@ -5,7 +5,7 @@
 
 const HIST = 36;
 
-// Fallback translation: if wrtmax.lib failed to load T, keep the UI working
+// Fallback translation: keep the UI working even if wrtmax.lib failed to load
 const T = (W && typeof W.T === 'function') ? W.T : function (s) { return s; };
 const API = (W && W.api) ? W.api : {};
 
@@ -26,7 +26,10 @@ function card(title, rows) {
 }
 function kv(k, v) {
     if (W && typeof W.kv === 'function') return W.kv(k, v);
-    return E('div', { 'class': 'cbi-value' }, [ E('label', { 'class': 'cbi-value-title' }, k), E('div', { 'class': 'cbi-value-field' }, v) ]);
+    return E('div', { 'class': 'cbi-value' }, [
+        E('label', { 'class': 'cbi-value-title' }, k),
+        E('div', { 'class': 'cbi-value-field' }, v)
+    ]);
 }
 function bar(pct, label) {
     if (W && typeof W.bar === 'function') return W.bar(pct, label);
@@ -182,7 +185,6 @@ return view.extend({
                 body.appendChild(hero);
                 [ sys, res, net, swc, cl, acc ].forEach(function (c) { body.appendChild(c); });
 
-                // (warn is appended once below; only re-append if not present)
                 if (warn && !page.querySelector('.wm-warn-slot')) {
                     const slot = E('div', { 'class': 'wm-warn-slot' }, [ warn ]);
                     page.insertBefore(slot, root);
@@ -222,7 +224,5 @@ return view.extend({
         return page;
     },
 
-    handleSave: null,
-    handleSaveApply: null,
-    handleReset: null
+    handleSave: null, handleSaveApply: null, handleReset: null
 });
