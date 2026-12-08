@@ -41,6 +41,23 @@ jobs:
           make defconfig
           make -j$(nproc) || make -j1 V=s
 
+      - name: Verify Image Generation (Check for 'too big' warning)
+        run: |
+          cd immortalwrt
+          # البحث في السجلات عن تحذير تجاوز الحجم
+          if make target/linux/install -j1 V=s 2>&1 | tee /tmp/image_build.log; then
+            echo "--- Image Build Log (Tail) ---"
+            tail -n 20 /tmp/image_build.log
+            if grep -q "too big" /tmp/image_build.log; then
+              echo "!!! ERROR: Image is too big. The sysupgrade file was NOT generated. !!!"
+              echo "The build will fail now, so you can see the error."
+              exit 1
+            fi
+          else
+            echo "Image build failed."
+            exit 1
+          fi
+
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
