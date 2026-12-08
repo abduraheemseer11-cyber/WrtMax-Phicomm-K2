@@ -1,0 +1,51 @@
+#!/bin/sh
+
+# ==========================================
+# إعدادات الراديو 2.4GHz (radio0)
+# ==========================================
+# تفعيل الراديو
+uci set wireless.radio0.disabled='0'
+# اختيار التردد 2.4GHz
+uci set wireless.radio0.band='2g'
+# القناة رقم 5
+uci set wireless.radio0.channel='5'
+# عرض القناة 20MHz
+uci set wireless.radio0.htmode='HT20'
+# قدرة الإرسال 36 dBm (تنبيه: قد يقيدها العتاد أو اللوائح)
+uci set wireless.radio0.txpower='36'
+uci set wireless.radio0.country='US'   # يفضل ضبط رمز الدولة
+
+# ==========================================
+# إعدادات الشبكة اللاسلكية 2.4GHz
+# ==========================================
+# اسم الشبكة
+uci set wireless.default_radio0.ssid='AbduRaheem_2G'
+# بدون كلمة مرور (شبكة مفتوحة)
+uci set wireless.default_radio0.encryption='none'
+uci set wireless.default_radio0.key=''  # فارغ لأنها مفتوحة
+
+
+# ==========================================
+# إعدادات الراديو 5GHz (radio1)
+# ==========================================
+uci set wireless.radio1.disabled='0'
+uci set wireless.radio1.band='5g'
+# القناة رقم 36
+uci set wireless.radio1.channel='36'
+# عرض القناة 40MHz
+uci set wireless.radio1.htmode='VHT40'
+# قدرة الإرسال 24 dBm
+uci set wireless.radio1.txpower='24'
+uci set wireless.radio1.country='US'
+
+# ==========================================
+# إعدادات الشبكة اللاسلكية 5GHz
+# ==========================================
+uci set wireless.default_radio1.ssid='AbduRaheem_5G'
+uci set wireless.default_radio1.encryption='none'
+uci set wireless.default_radio1.key=''
+
+# حفظ التغييرات
+uci commit wireless
+
+exit 0

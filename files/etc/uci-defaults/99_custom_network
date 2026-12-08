@@ -1,0 +1,31 @@
+#!/bin/sh
+
+# 1. تعيين عنوان IP ثابت للراوتر
+uci set network.lan.ipaddr='192.168.1.20'
+uci set network.lan.netmask='255.255.255.0'
+uci commit network
+
+# 2. إغلاق خادم DHCP و DHCPv6 (RA) على واجهة LAN
+uci set dhcp.lan.ignore='1'
+uci set dhcp.lan.dhcpv6='disabled'
+uci set dhcp.lan.ra='disabled'
+uci set dhcp.lan.ndp='disabled'
+uci commit dhcp
+
+# 3. حذف واجهات WAN و WAN6 بالكامل
+uci -q delete network.wan
+uci -q delete network.wan6
+uci commit network
+
+# 4. دمج منفذ WAN الفيزيائي إلى جسر LAN (ليصبح لديك 5 منافذ LAN)
+# ملاحظة: اسم المنفذ الفيزيائي في K2 هو 'wan'، وسيتم إضافته إلى جسر 'br-lan'
+uci add_list network.@device[0].ports='wan'
+uci commit network
+
+# 5. التأكد من إزالة أي إعدادات IPv6 غير مرغوبة من LAN
+uci -q delete network.lan.ip6assign
+uci -q delete network.lan.ip6hint
+uci set network.lan.delegate='0'
+uci commit network
+
+exit 0
