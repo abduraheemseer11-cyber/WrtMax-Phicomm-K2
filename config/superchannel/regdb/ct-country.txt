@@ -1,9 +1,0 @@
-
-# ---- WrtMax Super Channel: "CT" (Compliance Test) -------------------------------------
-# 2.4 GHz channels 1-14 (2402-2494 MHz) and 5 GHz channels 36-177 (5170-5895 MHz),
-# no DFS / NO-IR / NO-OUTDOOR flags, EIRP ceiling 30 dBm.
-# The real output power is still limited by the chip, the PA and the board EEPROM.
-# The operator is responsible for complying with the radio regulations of their country.
-country CT:
-	(2300 - 2500 @ 40), (30)
-	(5150 - 5895 @ 160), (30)
